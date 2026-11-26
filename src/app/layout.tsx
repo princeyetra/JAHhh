@@ -1,0 +1,16 @@
+import type { Metadata } from "next";
+import { StudySessionProvider } from "./study-session";
+import "./globals.css";
+
+export const metadata: Metadata = {
+  title: "JAH — Study smarter",
+  description: "Turn your course PDFs into exam practice, get AI feedback, and challenge yourself.",
+};
+
+export default function RootLayout({ children }: LayoutProps<"/">) {
+  return (
+    <html lang="en" data-scroll-behavior="smooth">
+      <body><StudySessionProvider>{children}</StudySessionProvider></body>
+    </html>
+  );
+}
