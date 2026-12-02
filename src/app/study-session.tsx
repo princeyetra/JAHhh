@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 
 export type Difficulty = "foundation" | "standard" | "challenge";
 export type Question = {
@@ -16,19 +16,165 @@ export type Question = {
 export type StudySet = { title: string; sourceName: string; difficulty: Difficulty; questions: Question[] };
 export type Grade = { score: number; maxMarks: number; feedback: string; strength: string; improve: string; modelAnswer: string };
 
-type StudyContextValue = {
-  file: File | null;
-  setFile: (file: File | null) => void;
+type SavedStudyState = {
   studySet: StudySet | null;
-  setStudySet: (studySet: StudySet | null) => void;
+  answers: Record<number, string>;
+  index: number;
+  grades: Grade[] | null;
+  difficulty: Difficulty;
+  count: number;
+  modalOpen: boolean;
+  resultVariant: number;
 };
+
+type StudyContextValue = SavedStudyState & {
+  file: File | null;
+  pdfUrl: string;
+  ready: boolean;
+  fileReady: boolean;
+  setFile: (file: File | null) => void;
+  setStudySet: (studySet: StudySet | null) => void;
+  setAnswers: React.Dispatch<React.SetStateAction<Record<number, string>>>;
+  setIndex: React.Dispatch<React.SetStateAction<number>>;
+  setGrades: React.Dispatch<React.SetStateAction<Grade[] | null>>;
+  setDifficulty: React.Dispatch<React.SetStateAction<Difficulty>>;
+  setCount: React.Dispatch<React.SetStateAction<number>>;
+  setModalOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  setResultVariant: React.Dispatch<React.SetStateAction<number>>;
+};
+
+const DATABASE_NAME = "jah-study-session";
+const STORE_NAME = "active-session";
+const LOCAL_SESSION_KEY = "jah-active-study-state";
+let databasePromise: Promise<IDBDatabase> | null = null;
+
+function openDatabase() {
+  if (typeof indexedDB === "undefined") return Promise.reject(new Error("Browser storage is unavailable."));
+  if (!databasePromise) {
+    databasePromise = new Promise((resolve, reject) => {
+      const request = indexedDB.open(DATABASE_NAME, 1);
+      request.onupgradeneeded = () => request.result.createObjectStore(STORE_NAME);
+      request.onsuccess = () => {
+        request.result.onversionchange = () => { request.result.close(); databasePromise = null; };
+        resolve(request.result);
+      };
+      request.onerror = () => { databasePromise = null; reject(request.error ?? new Error("Could not open browser storage.")); };
+      request.onblocked = () => { databasePromise = null; reject(new Error("Browser storage is busy.")); };
+    });
+  }
+  return databasePromise;
+}
+
+async function readRecord<T>(key: string): Promise<T | undefined> {
+  const database = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const transaction = database.transaction(STORE_NAME, "readonly");
+    const request = transaction.objectStore(STORE_NAME).get(key);
+    request.onsuccess = () => resolve(request.result as T | undefined);
+    request.onerror = () => reject(request.error ?? new Error("Could not read the saved study session."));
+  });
+}
+
+async function writeRecord(key: string, value: unknown) {
+  const database = await openDatabase();
+  return new Promise<void>((resolve, reject) => {
+    const transaction = database.transaction(STORE_NAME, "readwrite");
+    if (value === undefined) transaction.objectStore(STORE_NAME).delete(key);
+    else transaction.objectStore(STORE_NAME).put(value, key);
+    transaction.oncomplete = () => resolve();
+    transaction.onerror = () => reject(transaction.error ?? new Error("Could not save the study session."));
+    transaction.onabort = () => reject(transaction.error ?? new Error("Saving the study session was interrupted."));
+  });
+}
 
 const StudyContext = createContext<StudyContextValue | null>(null);
 
 export function StudySessionProvider({ children }: { children: React.ReactNode }) {
-  const [file, setFile] = useState<File | null>(null);
+  const [file, setFileState] = useState<File | null>(null);
+  const [pdfUrl, setPdfUrl] = useState("");
   const [studySet, setStudySet] = useState<StudySet | null>(null);
-  const value = useMemo(() => ({ file, setFile, studySet, setStudySet }), [file, studySet]);
+  const [answers, setAnswers] = useState<Record<number, string>>({});
+  const [index, setIndex] = useState(0);
+  const [grades, setGrades] = useState<Grade[] | null>(null);
+  const [difficulty, setDifficulty] = useState<Difficulty>("standard");
+  const [count, setCount] = useState(5);
+  const [modalOpen, setModalOpen] = useState(false);
+  const [resultVariant, setResultVariant] = useState(0);
+  const [ready, setReady] = useState(false);
+  const [fileReady, setFileReady] = useState(false);
+  const currentObjectUrl = useRef("");
+  const userFileChanged = useRef(false);
+
+  const setFile = useCallback((nextFile: File | null) => {
+    userFileChanged.current = true;
+    if (currentObjectUrl.current) URL.revokeObjectURL(currentObjectUrl.current);
+    currentObjectUrl.current = nextFile ? URL.createObjectURL(nextFile) : "";
+    setFileState(nextFile);
+    setPdfUrl(currentObjectUrl.current);
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    const restoreState = window.setTimeout(() => {
+      try {
+        const raw = window.localStorage.getItem(LOCAL_SESSION_KEY);
+        if (raw) {
+          const saved = JSON.parse(raw) as SavedStudyState;
+          setStudySet(saved.studySet ?? null);
+          setAnswers(saved.answers ?? {});
+          setIndex(saved.index ?? 0);
+          setGrades(saved.grades ?? null);
+          setDifficulty(saved.difficulty ?? "standard");
+          setCount(saved.count ?? 5);
+          setResultVariant(saved.resultVariant ?? 0);
+          setModalOpen(Boolean(saved.modalOpen && saved.studySet));
+        }
+      } catch (error) {
+        console.warn("JAH could not restore the saved study state:", error);
+      } finally {
+        if (active) setReady(true);
+      }
+      void readRecord<File>("file").then((savedFile) => {
+        if (active && !userFileChanged.current) setFile(savedFile instanceof File ? savedFile : null);
+      }).catch((error) => {
+        console.warn("JAH could not restore the local PDF:", error);
+      }).finally(() => {
+        if (active) setFileReady(true);
+      });
+    }, 0);
+    return () => { active = false; window.clearTimeout(restoreState); };
+  }, [setFile]);
+
+  useEffect(() => () => {
+    if (currentObjectUrl.current) URL.revokeObjectURL(currentObjectUrl.current);
+  }, []);
+
+  useEffect(() => {
+    if (!ready) return;
+    const saved: SavedStudyState = { studySet, answers, index, grades, difficulty, count, modalOpen, resultVariant };
+    const saveNow = () => {
+      try { window.localStorage.setItem(LOCAL_SESSION_KEY, JSON.stringify(saved)); }
+      catch (error) { console.warn("JAH could not save your study progress:", error); }
+    };
+    const timer = window.setTimeout(saveNow, 100);
+    window.addEventListener("pagehide", saveNow);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("pagehide", saveNow);
+    };
+  }, [ready, studySet, answers, index, grades, difficulty, count, modalOpen, resultVariant]);
+
+  useEffect(() => {
+    if (!fileReady) return;
+    void writeRecord("file", file ?? undefined).catch((error) => console.warn("JAH could not keep the local PDF available:", error));
+  }, [fileReady, file]);
+
+  const value = useMemo(() => ({
+    file, pdfUrl, studySet, answers, index, grades, difficulty, count, modalOpen, resultVariant, ready, fileReady,
+    setFile, setStudySet, setAnswers, setIndex, setGrades, setDifficulty, setCount, setModalOpen,
+    setResultVariant,
+  }), [file, pdfUrl, studySet, answers, index, grades, difficulty, count, modalOpen, resultVariant, ready, fileReady, setFile]);
+
   return <StudyContext.Provider value={value}>{children}</StudyContext.Provider>;
 }
 

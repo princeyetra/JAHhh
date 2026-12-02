@@ -1,0 +1,174 @@
+{
+  "version": 1,
+  "mascot": "notepad",
+  "poses": ["correct", "perfect", "win", "close", "wrong", "reading"],
+  "variables": {
+    "name": { "description": "Opponent nickname", "fallback": "your friend" },
+    "score": { "description": "A player's score", "fallback": "0" },
+    "n": { "description": "A number (points missed, percent improved)", "fallback": "a few" },
+    "topic": { "description": "Weak topic name", "fallback": "this topic" }
+  },
+  "reactions": [
+    {
+      "id": "correct",
+      "trigger": "Student answers a question correctly",
+      "pose": "correct",
+      "selection": "rotate",
+      "variants": [
+        { "headline": "Nice one!", "subtext": "That one's locked in." },
+        { "headline": "Got it.", "subtext": "Your notes are paying off." },
+        { "headline": "Exactly right.", "subtext": "Keep that going." }
+      ]
+    },
+    {
+      "id": "streak_3",
+      "trigger": "3 correct answers in a row",
+      "pose": "correct",
+      "selection": "single",
+      "variants": [
+        { "headline": "3 in a row!", "subtext": "You're on a roll." }
+      ]
+    },
+    {
+      "id": "streak_5",
+      "trigger": "5 correct answers in a row",
+      "pose": "perfect",
+      "selection": "single",
+      "variants": [
+        { "headline": "5 in a row!", "subtext": "Okay, someone studied." }
+      ]
+    },
+    {
+      "id": "perfect_score",
+      "trigger": "Quiz finished with every answer correct",
+      "pose": "perfect",
+      "selection": "rotate",
+      "variants": [
+        { "headline": "Perfect score!", "subtext": "Every single one." },
+        { "headline": "Flawless.", "subtext": "Not a single miss. Try a harder set?" }
+      ]
+    },
+    {
+      "id": "results_start",
+      "trigger": "Quiz score is below 30 percent",
+      "pose": "reading",
+      "selection": "rotate",
+      "variants": [
+        { "headline": "Fresh start.", "subtext": "Every expert starts somewhere. Let’s learn one idea at a time." },
+        { "headline": "We found a starting point.", "subtext": "Take a breath. Your next round can build from here." },
+        { "headline": "That was a tough round.", "subtext": "I’ll help you work through the tricky ideas." }
+      ]
+    },
+    {
+      "id": "results_building",
+      "trigger": "Quiz score is from 30 to 49 percent",
+      "pose": "close",
+      "selection": "rotate",
+      "variants": [
+        { "headline": "A base to build on.", "subtext": "You picked up some key ideas. Let’s strengthen the rest." },
+        { "headline": "You’re getting started.", "subtext": "A little focused practice will make these notes click." },
+        { "headline": "Good first steps.", "subtext": "Let’s revisit the topics that need another look." }
+      ]
+    },
+    {
+      "id": "results_growing",
+      "trigger": "Quiz score is from 50 to 69 percent",
+      "pose": "correct",
+      "selection": "rotate",
+      "variants": [
+        { "headline": "You’re making progress.", "subtext": "You’ve got the core. Let’s sharpen a few details." },
+        { "headline": "More is sticking.", "subtext": "Review the gaps, then give those topics another go." },
+        { "headline": "You’re getting there.", "subtext": "One more focused round can take you further." }
+      ]
+    },
+    {
+      "id": "results_strong",
+      "trigger": "Quiz score is from 70 to 99 percent",
+      "pose": "perfect",
+      "selection": "rotate",
+      "variants": [
+        { "headline": "Strong round!", "subtext": "You know this material well. One more look can polish it." },
+        { "headline": "Look at you go.", "subtext": "Most of it is locked in. Want to push for a perfect round?" },
+        { "headline": "That knowledge is showing.", "subtext": "A few small gaps left. You’re close to mastering this." }
+      ]
+    },
+    {
+      "id": "challenge_win",
+      "trigger": "Student beats the friend's score in a challenge",
+      "pose": "win",
+      "selection": "rotate",
+      "variants": [
+        { "headline": "You beat {name}!", "subtext": "Rematch to defend your title?" },
+        { "headline": "Winner!", "subtext": "{score} to {score}. Send another challenge." }
+      ]
+    },
+    {
+      "id": "challenge_tie",
+      "trigger": "Challenge ends with equal scores",
+      "pose": "correct",
+      "selection": "single",
+      "variants": [
+        { "headline": "Dead heat.", "subtext": "You and {name} are even. Rematch?" }
+      ]
+    },
+    {
+      "id": "challenge_close_loss",
+      "trigger": "Student loses a challenge by a small margin",
+      "pose": "close",
+      "selection": "rotate",
+      "variants": [
+        { "headline": "So close.", "subtext": "One point behind {name}. Rematch?" },
+        { "headline": "Almost had it.", "subtext": "You missed by {n}. Go again?" }
+      ]
+    },
+    {
+      "id": "wrong",
+      "trigger": "Student answers a question incorrectly",
+      "pose": "wrong",
+      "selection": "rotate",
+      "variants": [
+        { "headline": "Not quite.", "subtext": "Here's why, then try again." },
+        { "headline": "Close.", "subtext": "Here's what your notes say." },
+        { "headline": "Good try.", "subtext": "This one trips up a lot of people." }
+      ]
+    },
+    {
+      "id": "processing",
+      "trigger": "PDF upload and quiz generation in progress",
+      "pose": "reading",
+      "selection": "sequence",
+      "variants": [
+        { "headline": "Reading your notes", "subtext": "Building your quiz now." },
+        { "headline": "Almost ready", "subtext": "Finding the key ideas." },
+        { "headline": "Still reading", "subtext": "Longer notes take a bit more time." }
+      ]
+    },
+    {
+      "id": "summary_improved",
+      "trigger": "Score is higher than the student's previous quiz on the same notes",
+      "pose": "correct",
+      "selection": "single",
+      "variants": [
+        { "headline": "Up {n}% from last time.", "subtext": "You're improving." }
+      ]
+    },
+    {
+      "id": "summary_weak_spot",
+      "trigger": "A repeated weak topic is detected after a quiz",
+      "pose": "close",
+      "selection": "single",
+      "variants": [
+        { "headline": "Weak spot found: {topic}.", "subtext": "Want a quick quiz on just that?" }
+      ]
+    }
+  ],
+  "rules": [
+    "Praise effort and improvement, not only perfect scores.",
+    "On wrong answers, lead with the explanation. The mascot is a tutor, not a judge.",
+    "Never mock a loss. Keep close losses warm and always offer a rematch.",
+    "Keep headlines short enough to fit a small phone screen.",
+    "If a variable is missing, use its fallback value.",
+    "Rotate variants so the same line never shows twice in a row.",
+    "Keep animations under one second and make them skippable."
+  ]
+}
