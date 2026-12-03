@@ -4,7 +4,7 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: "JAH — Study smarter",
-  description: "Turn your course PDFs into exam practice, get AI feedback, and challenge yourself.",
+  description: "Turn your course materials into exam practice, get AI feedback, and challenge yourself.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

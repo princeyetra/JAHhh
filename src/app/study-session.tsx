@@ -7,13 +7,14 @@ export type Question = {
   type: "multiple-choice" | "short-answer" | "true-false" | "challenge";
   question: string;
   topic: string;
-  sourcePages: number[];
+  sourceRefs?: string[];
+  sourcePages?: number[];
   choices?: string[];
   marks: number;
   answer: string;
   explanation: string;
 };
-export type StudySet = { title: string; sourceName: string; difficulty: Difficulty; questions: Question[] };
+export type StudySet = { title: string; sourceName: string; sourceType?: "pdf" | "docx" | "pptx" | "txt" | "md" | "pasted"; sourceNotice?: string; difficulty: Difficulty; questions: Question[] };
 export type Grade = { score: number; maxMarks: number; feedback: string; strength: string; improve: string; modelAnswer: string };
 
 type SavedStudyState = {
@@ -33,6 +34,8 @@ type StudyContextValue = SavedStudyState & {
   ready: boolean;
   fileReady: boolean;
   setFile: (file: File | null) => void;
+  sourceText: string;
+  setSourceText: (text: string) => void;
   setStudySet: (studySet: StudySet | null) => void;
   setAnswers: React.Dispatch<React.SetStateAction<Record<number, string>>>;
   setIndex: React.Dispatch<React.SetStateAction<number>>;
@@ -91,6 +94,7 @@ const StudyContext = createContext<StudyContextValue | null>(null);
 
 export function StudySessionProvider({ children }: { children: React.ReactNode }) {
   const [file, setFileState] = useState<File | null>(null);
+  const [sourceText, setSourceTextState] = useState("");
   const [pdfUrl, setPdfUrl] = useState("");
   const [studySet, setStudySet] = useState<StudySet | null>(null);
   const [answers, setAnswers] = useState<Record<number, string>>({});
@@ -139,7 +143,13 @@ export function StudySessionProvider({ children }: { children: React.ReactNode }
       }).catch((error) => {
         console.warn("JAH could not restore the local PDF:", error);
       }).finally(() => {
-        if (active) setFileReady(true);
+        void readRecord<string>("sourceText").then((savedText) => {
+          if (active) setSourceTextState(typeof savedText === "string" ? savedText : "");
+        }).catch((error) => {
+          console.warn("JAH could not restore the pasted notes:", error);
+        }).finally(() => {
+          if (active) setFileReady(true);
+        });
       });
     }, 0);
     return () => { active = false; window.clearTimeout(restoreState); };
@@ -169,11 +179,19 @@ export function StudySessionProvider({ children }: { children: React.ReactNode }
     void writeRecord("file", file ?? undefined).catch((error) => console.warn("JAH could not keep the local PDF available:", error));
   }, [fileReady, file]);
 
+  useEffect(() => {
+    if (!fileReady) return;
+    const timer = window.setTimeout(() => {
+      void writeRecord("sourceText", sourceText || undefined).catch((error) => console.warn("JAH could not keep the pasted notes available:", error));
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [fileReady, sourceText]);
+
   const value = useMemo(() => ({
-    file, pdfUrl, studySet, answers, index, grades, difficulty, count, modalOpen, resultVariant, ready, fileReady,
+    file, pdfUrl, studySet, answers, index, grades, difficulty, count, modalOpen, resultVariant, ready, fileReady, sourceText,
     setFile, setStudySet, setAnswers, setIndex, setGrades, setDifficulty, setCount, setModalOpen,
-    setResultVariant,
-  }), [file, pdfUrl, studySet, answers, index, grades, difficulty, count, modalOpen, resultVariant, ready, fileReady, setFile]);
+    setResultVariant, setSourceText: setSourceTextState,
+  }), [file, pdfUrl, studySet, answers, index, grades, difficulty, count, modalOpen, resultVariant, ready, fileReady, sourceText, setFile, setSourceTextState]);
 
   return <StudyContext.Provider value={value}>{children}</StudyContext.Provider>;
 }

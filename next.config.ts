@@ -9,7 +9,7 @@ const lanDevOrigins = Object.values(networkInterfaces()).flatMap((interfaces) =>
 const nextConfig: NextConfig = {
   devIndicators: false,
   allowedDevOrigins: lanDevOrigins,
-  serverExternalPackages: ["pdf-parse"],
+  serverExternalPackages: ["pdf-parse", "officeparser"],
   turbopack: {
     rules: {
       "*.css": {
