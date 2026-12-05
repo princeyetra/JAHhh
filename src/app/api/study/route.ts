@@ -16,25 +16,22 @@ const followUpSchema = z.array(z.object({
   studentAnswer: z.string().max(4000),
   correctAnswer: z.string().max(4000),
   explanation: z.string().max(4000),
-  sourceRefs: z.array(z.string().min(1).max(180)).max(3).default([]),
+  sourceRefs: z.preprocess((value) => value === null ? undefined : value, z.array(z.string().min(1).max(180)).max(3).default([])),
 })).max(15);
 const questionSchema = z.object({
   type: z.enum(["multiple-choice", "short-answer", "true-false", "challenge"]),
   question: z.string().min(8),
   topic: z.string().min(2).max(80),
   sourceRefs: z.array(z.string().min(1).max(180)).max(3).default([]),
-  choices: z.array(z.string()).optional(),
+  choices: z.preprocess((value) => value === null ? undefined : value, z.array(z.string()).optional()),
   marks: z.number().int().min(1).max(10),
   answer: z.string().min(1),
   explanation: z.string().min(1),
   calculation: calculationSchema.nullable().optional().catch(null),
 });
-const groundedQuestionSchema = questionSchema.extend({
-  sourceRefs: z.array(z.string().min(1).max(180)).min(1).max(3),
-});
 const questionSetSchema = z.object({
   title: z.string().min(1),
-  questions: z.array(groundedQuestionSchema).min(3).max(15),
+  questions: z.array(questionSchema).min(3).max(15),
 });
 const gradeSetInputSchema = z.object({
   questions: z.array(z.object({
@@ -60,6 +57,37 @@ const challengeSubmissionSchema = z.object({
 function isExplicitUncertainty(answer: string) {
   const normalized = answer.trim().toLowerCase().replace(/[.!?]+$/, "").replace(/\s+/g, " ");
   return /^(?:no idea|i have no idea|i don't know|i do not know|i dont know|idk|not sure|i'm not sure|i am not sure|unsure|pass)(?: yet)?$/.test(normalized);
+}
+
+const citationStopWords = new Set(["about", "after", "also", "and", "are", "because", "been", "being", "between", "could", "does", "from", "have", "into", "more", "most", "other", "should", "that", "their", "there", "these", "those", "through", "under", "what", "when", "where", "which", "while", "with", "would"]);
+
+function sourceTerms(text: string) {
+  return new Set((text.toLowerCase().match(/[a-z0-9]{3,}/g) ?? []).filter((word) => !citationStopWords.has(word)));
+}
+
+function resolveQuestionSourceRefs(
+  question: z.infer<typeof questionSchema>,
+  sections: Array<{ ref: string; text: string }>,
+) {
+  const resolved = new Set<string>();
+  for (const suggestion of question.sourceRefs) {
+    const normalizedSuggestion = suggestion.trim().toLowerCase();
+    const matches = sections.filter(({ ref }) => {
+      const normalizedRef = ref.toLowerCase();
+      return normalizedRef === normalizedSuggestion || normalizedRef.startsWith(`${normalizedSuggestion}:`) || normalizedSuggestion.startsWith(`${normalizedRef}:`);
+    });
+    if (matches.length === 1) resolved.add(matches[0].ref);
+  }
+  if (resolved.size) return Array.from(resolved).slice(0, 3);
+
+  const questionTerms = sourceTerms(`${question.topic} ${question.question} ${question.answer} ${question.explanation}`);
+  const ranked = sections.map((section) => {
+    const terms = sourceTerms(section.text);
+    let score = 0;
+    for (const term of questionTerms) if (terms.has(term)) score += 1;
+    return { ref: section.ref, score };
+  }).filter((section) => section.score > 0).sort((a, b) => b.score - a.score);
+  return ranked.slice(0, 3).map(({ ref }) => ref);
 }
 
 function getApiKey() {
@@ -203,7 +231,13 @@ async function generate(form: FormData, request: Request) {
   ], 0.3, 35_000);
   const set = parseModelJson(raw, questionSetSchema);
   if (set.questions.length !== count.data) throw new Error("JAH generated the wrong number of questions. Try generating the set again.");
-  const sourceQuestions = set.questions.map((question) => ({ ...question, sourceRefs: question.sourceRefs.filter((ref) => validRefs.has(ref)) }));
+  const sourceQuestions = set.questions.map((question) => {
+    const resolvedRefs = resolveQuestionSourceRefs(question, source.sections).filter((ref) => validRefs.has(ref));
+    // A single-section source is the only possible evidence location, even if the model
+    // invents a different section label or the question paraphrases every key term.
+    const sourceRefs = resolvedRefs.length ? resolvedRefs : source.sections.length === 1 ? [source.sections[0].ref] : [];
+    return { ...question, sourceRefs };
+  });
   if (sourceQuestions.some((question) => question.sourceRefs.length === 0)) throw new Error("JAH could not link every question to a source section. Try building the set again.");
   validateQuestionCalculations(sourceQuestions);
 
@@ -219,7 +253,13 @@ async function generate(form: FormData, request: Request) {
   ], 0.1, 20_000);
   const verifiedSet = parseModelJson(verifiedRaw, questionSetSchema);
   if (verifiedSet.questions.length !== count.data) throw new Error("JAH could not verify the full question set. Try building it again.");
-  const questions = verifiedSet.questions.map((question) => ({ ...question, sourceRefs: question.sourceRefs.filter((ref) => validRefs.has(ref)) }));
+  const questions = verifiedSet.questions.map((question, index) => {
+    const resolvedRefs = resolveQuestionSourceRefs(question, source.sections).filter((ref) => validRefs.has(ref));
+    // The independent reviewer receives excerpts tied to each candidate question.
+    // Keep that established evidence link if its rewritten wording no longer matches lexically.
+    const sourceRefs = resolvedRefs.length ? resolvedRefs : sourceQuestions[index].sourceRefs;
+    return { ...question, sourceRefs };
+  });
   if (questions.some((question) => question.sourceRefs.length === 0)) throw new Error("JAH could not verify a source reference for every question. Try building the set again.");
   validateQuestionCalculations(questions);
   await writeQuestionCache(cacheKey, { title: verifiedSet.title, questions });

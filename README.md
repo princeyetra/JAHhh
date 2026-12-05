@@ -23,4 +23,3 @@ Challenge links are also stored in the app's local `.data` directory. Render's f
 ## Production build
 
 Run `npm run build` to create the optimized production build, then `npm start` to serve it.
-![alt text](image.png)
