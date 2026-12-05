@@ -1,13 +1,34 @@
 import { PDFParse } from "pdf-parse";
-import { OfficeParser, type OfficeChunk } from "officeparser";
+import { createRequire } from "node:module";
+import { dirname, join } from "node:path";
+import { OfficeParser, type OfficeChunk, type OfficeContentNode } from "officeparser";
 
 export type SourceFormat = "pdf" | "docx" | "pptx" | "txt" | "md" | "pasted";
 export type SourceSection = { ref: string; title: string; text: string };
-export type ExtractedSource = { format: SourceFormat; name: string; sections: SourceSection[]; truncated: boolean };
+export type ExtractedSource = { format: SourceFormat; name: string; sections: SourceSection[]; truncated: boolean; notice?: string };
 
 const MAX_FILE_SIZE = 20 * 1024 * 1024;
 export const MAX_SOURCE_CHARACTERS = 65_000;
 const MAX_DOCUMENT_SECTIONS = 300;
+const MAX_PDF_OCR_PAGES = 60;
+const appRequire = createRequire(join(process.cwd(), "package.json"));
+const englishOcrDataPath = join(dirname(appRequire.resolve("@tesseract.js-data/eng")), "4.0.0_best_int");
+
+function pdfImageTextByPage(nodes: OfficeContentNode[]) {
+  const textByPage = new Map<number, string[]>();
+  const visit = (node: OfficeContentNode, parentPage?: number) => {
+    const page = node.type === "page" ? node.metadata?.pageNumber ?? parentPage : parentPage;
+    if (node.type === "image" && page && node.text?.trim()) {
+      const imageText = node.text.trim();
+      const existing = textByPage.get(page) ?? [];
+      if (!existing.some((text) => text.toLowerCase() === imageText.toLowerCase())) existing.push(imageText);
+      textByPage.set(page, existing);
+    }
+    node.children?.forEach((child) => visit(child, page));
+  };
+  nodes.forEach((node) => visit(node));
+  return textByPage;
+}
 
 function safeReference(value: string) {
   return value.replace(/[\r\n\[\]]/g, " ").replace(/\s+/g, " ").trim().slice(0, 180);
@@ -119,9 +140,42 @@ export async function extractSource(file: File | null, pastedText: string): Prom
       try {
         const result = await parser.getText();
         if (result.pages.length > MAX_DOCUMENT_SECTIONS) throw new Error(`This PDF has more than ${MAX_DOCUMENT_SECTIONS} pages. Split it into smaller sections and try again.`);
-        sections = result.pages.map((page) => ({ ref: `PDF page ${page.num}`, title: `PDF page ${page.num}`, text: page.text.trim() })).filter((section) => section.text);
+        const textByPage = new Map(result.pages.map((page) => [page.num, page.text.trim()]));
+        const notices: string[] = [];
+        const pagesToOcr = Math.min(result.pages.length, MAX_PDF_OCR_PAGES);
+        if (pagesToOcr > 0) {
+          try {
+            const imageAst = await OfficeParser.parseOffice(Buffer.from(bytes), {
+              fileType: "pdf",
+              allowRemoteAssets: false,
+              extractAttachments: true,
+              ocr: true,
+              ocrConfig: {
+                language: "eng",
+                langPath: englishOcrDataPath,
+                cacheMethod: "none",
+                timeout: { workerLoad: 20_000, recognition: 12_000, autoTerminate: 10_000 },
+              },
+              pdfParserConfig: { pageRange: `1-${pagesToOcr}`, maxImagePixels: 40_000_000 },
+            });
+            for (const [page, imageTexts] of pdfImageTextByPage(imageAst.content)) {
+              const existing = textByPage.get(page) ?? "";
+              textByPage.set(page, [existing, ...imageTexts].filter(Boolean).join("\n\n[Text recognized in image]\n"));
+            }
+          } catch (error) {
+            console.error("PDF image text recognition failed:", error);
+            notices.push("JAH could not read text from some PDF images, but it extracted selectable PDF text where available.");
+          }
+        }
+        if (result.pages.length > MAX_PDF_OCR_PAGES) {
+          notices.push(`JAH read image text on the first ${MAX_PDF_OCR_PAGES} pages. Selectable text was read from the rest of the PDF too.`);
+        }
+        sections = result.pages.map((page) => ({ ref: `PDF page ${page.num}`, title: `PDF page ${page.num}`, text: textByPage.get(page.num) ?? "" })).filter((section) => section.text);
+        const capped = capSections(sections);
+        if (!capped.sections.length) throw new Error("I couldn't find readable text in this PDF. Try a clearer scan or paste the material instead.");
+        return { format: sourceFormat, name, sections: capped.sections, truncated: capped.truncated, notice: notices.join(" ") || undefined };
       } catch (error) {
-        if (error instanceof Error && error.message.startsWith("This PDF has more than")) throw error;
+        if (error instanceof Error && (error.message.startsWith("This PDF has more than") || error.message.startsWith("I couldn't find readable text"))) throw error;
         throw new Error("I couldn't read that PDF. It may be damaged, password-protected, or image-only.");
       } finally { await parser.destroy(); }
     } else if (sourceFormat === "docx" || sourceFormat === "pptx") {
@@ -133,7 +187,14 @@ export async function extractSource(file: File | null, pastedText: string): Prom
           ignoreComments: true,
           ignoreHeadersAndFooters: true,
           ignoreSlideMasters: true,
-          extractAttachments: false,
+          extractAttachments: true,
+          ocr: true,
+          ocrConfig: {
+            language: "eng",
+            langPath: englishOcrDataPath,
+            cacheMethod: "none",
+            timeout: { workerLoad: 20_000, recognition: 12_000, autoTerminate: 10_000 },
+          },
           decompressionLimits: { maxUncompressedBytes: 64 * 1024 * 1024, maxZipEntries: 2000, maxXmlElements: 250_000 },
         });
         if (ast.type !== sourceFormat) throw new Error("The file content doesn't match its extension.");

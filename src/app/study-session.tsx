@@ -14,8 +14,10 @@ export type Question = {
   answer: string;
   explanation: string;
 };
-export type StudySet = { title: string; sourceName: string; sourceType?: "pdf" | "docx" | "pptx" | "txt" | "md" | "pasted"; sourceNotice?: string; difficulty: Difficulty; questions: Question[] };
+export type StudySet = { title: string; sourceName: string; sourceType?: "pdf" | "docx" | "pptx" | "txt" | "md" | "pasted"; sourceNotice?: string; mode?: "notes" | "past-paper"; difficulty: Difficulty; questions: Question[] };
 export type Grade = { score: number; maxMarks: number; feedback: string; strength: string; improve: string; modelAnswer: string };
+export type StudyStats = { streak: number; lastPracticeDay: string; bestPercent: number; completedRounds: number };
+const emptyStudyStats: StudyStats = { streak: 0, lastPracticeDay: "", bestPercent: 0, completedRounds: 0 };
 
 type SavedStudyState = {
   studySet: StudySet | null;
@@ -26,9 +28,11 @@ type SavedStudyState = {
   count: number;
   modalOpen: boolean;
   resultVariant: number;
+  studyStats?: StudyStats;
 };
 
 type StudyContextValue = SavedStudyState & {
+  studyStats: StudyStats;
   file: File | null;
   pdfUrl: string;
   ready: boolean;
@@ -44,12 +48,28 @@ type StudyContextValue = SavedStudyState & {
   setCount: React.Dispatch<React.SetStateAction<number>>;
   setModalOpen: React.Dispatch<React.SetStateAction<boolean>>;
   setResultVariant: React.Dispatch<React.SetStateAction<number>>;
+  setStudyStats: React.Dispatch<React.SetStateAction<StudyStats>>;
 };
 
 const DATABASE_NAME = "jah-study-session";
 const STORE_NAME = "active-session";
 const LOCAL_SESSION_KEY = "jah-active-study-state";
+const CLIENT_USAGE_KEY = "jah-client-usage-id";
 let databasePromise: Promise<IDBDatabase> | null = null;
+
+export function getClientUsageId() {
+  if (typeof window === "undefined") return "";
+  try {
+    let clientId = window.localStorage.getItem(CLIENT_USAGE_KEY);
+    if (!clientId) {
+      clientId = window.crypto.randomUUID();
+      window.localStorage.setItem(CLIENT_USAGE_KEY, clientId);
+    }
+    return clientId;
+  } catch {
+    return "";
+  }
+}
 
 function openDatabase() {
   if (typeof indexedDB === "undefined") return Promise.reject(new Error("Browser storage is unavailable."));
@@ -104,6 +124,7 @@ export function StudySessionProvider({ children }: { children: React.ReactNode }
   const [count, setCount] = useState(5);
   const [modalOpen, setModalOpen] = useState(false);
   const [resultVariant, setResultVariant] = useState(0);
+  const [studyStats, setStudyStats] = useState<StudyStats>(emptyStudyStats);
   const [ready, setReady] = useState(false);
   const [fileReady, setFileReady] = useState(false);
   const currentObjectUrl = useRef("");
@@ -131,6 +152,7 @@ export function StudySessionProvider({ children }: { children: React.ReactNode }
           setDifficulty(saved.difficulty ?? "standard");
           setCount(saved.count ?? 5);
           setResultVariant(saved.resultVariant ?? 0);
+          setStudyStats(saved.studyStats ?? emptyStudyStats);
           setModalOpen(Boolean(saved.modalOpen && saved.studySet));
         }
       } catch (error) {
@@ -161,7 +183,7 @@ export function StudySessionProvider({ children }: { children: React.ReactNode }
 
   useEffect(() => {
     if (!ready) return;
-    const saved: SavedStudyState = { studySet, answers, index, grades, difficulty, count, modalOpen, resultVariant };
+    const saved: SavedStudyState = { studySet, answers, index, grades, difficulty, count, modalOpen, resultVariant, studyStats };
     const saveNow = () => {
       try { window.localStorage.setItem(LOCAL_SESSION_KEY, JSON.stringify(saved)); }
       catch (error) { console.warn("JAH could not save your study progress:", error); }
@@ -172,7 +194,7 @@ export function StudySessionProvider({ children }: { children: React.ReactNode }
       window.clearTimeout(timer);
       window.removeEventListener("pagehide", saveNow);
     };
-  }, [ready, studySet, answers, index, grades, difficulty, count, modalOpen, resultVariant]);
+  }, [ready, studySet, answers, index, grades, difficulty, count, modalOpen, resultVariant, studyStats]);
 
   useEffect(() => {
     if (!fileReady) return;
@@ -188,10 +210,10 @@ export function StudySessionProvider({ children }: { children: React.ReactNode }
   }, [fileReady, sourceText]);
 
   const value = useMemo(() => ({
-    file, pdfUrl, studySet, answers, index, grades, difficulty, count, modalOpen, resultVariant, ready, fileReady, sourceText,
+    file, pdfUrl, studySet, answers, index, grades, difficulty, count, modalOpen, resultVariant, studyStats, ready, fileReady, sourceText,
     setFile, setStudySet, setAnswers, setIndex, setGrades, setDifficulty, setCount, setModalOpen,
-    setResultVariant, setSourceText: setSourceTextState,
-  }), [file, pdfUrl, studySet, answers, index, grades, difficulty, count, modalOpen, resultVariant, ready, fileReady, sourceText, setFile, setSourceTextState]);
+    setResultVariant, setStudyStats, setSourceText: setSourceTextState,
+  }), [file, pdfUrl, studySet, answers, index, grades, difficulty, count, modalOpen, resultVariant, studyStats, ready, fileReady, sourceText, setFile, setSourceTextState]);
 
   return <StudyContext.Provider value={value}>{children}</StudyContext.Provider>;
 }

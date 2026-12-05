@@ -7,6 +7,7 @@ export const runtime = "nodejs";
 const createSchema = z.object({
   action: z.literal("create"),
   title: z.string().trim().min(1).max(200),
+  ownerName: z.string().trim().max(32).optional(),
   ownerScore: z.number().int().nonnegative(),
   questions: z.array(z.object({
     type: z.enum(["multiple-choice", "short-answer", "true-false", "challenge"]),
@@ -16,7 +17,7 @@ const createSchema = z.object({
     marks: z.number().int().min(1).max(10),
     answer: z.string().min(1).max(4000),
     explanation: z.string().min(1).max(4000),
-  })).min(3).max(10),
+  })).min(3).max(15),
 });
 const openSchema = z.object({ action: z.literal("open"), token: z.string().min(12).max(8_000) });
 
@@ -76,6 +77,7 @@ export async function POST(request: Request) {
     const ownerMaxMarks = input.data.questions.reduce((sum, question) => sum + question.marks, 0);
     const challenge = await createStoredChallenge({
       title: input.data.title,
+      ownerName: input.data.ownerName || "Your friend",
       ownerScore: Math.min(ownerMaxMarks, input.data.ownerScore),
       ownerMaxMarks,
       questions: input.data.questions,

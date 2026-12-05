@@ -1,16 +1,19 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { useStudySession, type Difficulty, type Grade, type Question } from "./study-session";
+import { getClientUsageId, useStudySession, type Difficulty, type Grade, type Question } from "./study-session";
 import { MascotMessage } from "./mascot";
+import { PwaRegister } from "./pwa-register";
 
 const levels: Difficulty[] = ["foundation", "standard", "challenge"];
 const levelNames: Record<Difficulty, string> = { foundation: "Foundation", standard: "Standard", challenge: "Challenge" };
 const typeNames: Record<Question["type"], string> = { "multiple-choice": "MULTIPLE CHOICE", "short-answer": "SHORT ANSWER", "true-false": "TRUE OR FALSE", challenge: "CHALLENGE QUESTION" };
+const PENDING_BUILD_KEY = "jah-pending-build";
 function isExplicitUncertainty(answer: string) {
   const normalized = answer.trim().toLowerCase().replace(/[.!?]+$/, "").replace(/\s+/g, " ");
   return /^(?:no idea|i have no idea|i don't know|i do not know|i dont know|idk|not sure|i'm not sure|i am not sure|unsure|pass)(?: yet)?$/.test(normalized);
 }
+function localDateKey(date: Date) { return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`; }
 
 function ResultQuestionReview({
   question,
@@ -79,14 +82,17 @@ function ResultQuestionReview({
 }
 
 export default function Home() {
-  const { file, setFile, sourceText, setSourceText, studySet, setStudySet, answers, setAnswers, index, setIndex, grades, setGrades, difficulty, setDifficulty, count, setCount, modalOpen, setModalOpen, resultVariant, setResultVariant, pdfUrl, fileReady } = useStudySession();
+  const { file, setFile, sourceText, setSourceText, studySet, setStudySet, answers, setAnswers, index, setIndex, grades, setGrades, difficulty, setDifficulty, count, setCount, modalOpen, setModalOpen, resultVariant, setResultVariant, studyStats, setStudyStats, pdfUrl, fileReady } = useStudySession();
   const [loading, setLoading] = useState<"generate" | "submit" | "challenge" | "">("");
   const [error, setError] = useState("");
   const [challengeLink, setChallengeLink] = useState("");
   const [challengeNotice, setChallengeNotice] = useState("");
+  const [challengeOwnerName, setChallengeOwnerName] = useState("");
   const [copyToast, setCopyToast] = useState("");
   const [processingStep, setProcessingStep] = useState(0);
   const [inputMode, setInputMode] = useState<"upload" | "paste" | null>(null);
+  const [practiceMode, setPracticeMode] = useState<"notes" | "past-paper">("notes");
+  const [interruptedBuild, setInterruptedBuild] = useState(false);
   const activeInputMode = inputMode ?? (sourceText.trim() && !file ? "paste" : "upload");
   const [direction, setDirection] = useState<"next" | "previous">("next");
   const fileInput = useRef<HTMLInputElement>(null);
@@ -98,6 +104,25 @@ export default function Home() {
     document.body.style.overflow = "hidden";
     return () => { document.body.style.overflow = oldOverflow; };
   }, [modalOpen]);
+
+  useEffect(() => {
+    if (!fileReady) return;
+    try {
+      const raw = window.localStorage.getItem(PENDING_BUILD_KEY);
+      if (!raw) return;
+      const pending = JSON.parse(raw) as { mode?: unknown; difficulty?: unknown; count?: unknown };
+      const timer = window.setTimeout(() => {
+        if (pending.mode === "notes" || pending.mode === "past-paper") setPracticeMode(pending.mode);
+        if (levels.includes(pending.difficulty as Difficulty)) setDifficulty(pending.difficulty as Difficulty);
+        if ([3, 5, 8, 10, 15].includes(Number(pending.count))) setCount(Number(pending.count));
+        setInterruptedBuild(true);
+        setError("Your previous build was interrupted. Your material is restored; you can resume when you’re ready.");
+      }, 0);
+      return () => window.clearTimeout(timer);
+    } catch {
+      window.localStorage.removeItem(PENDING_BUILD_KEY);
+    }
+  }, [fileReady, setCount, setDifficulty]);
 
   useEffect(() => {
     if (loading !== "generate") return;
@@ -127,6 +152,8 @@ export default function Home() {
 
   function clearFile() {
     setFile(null);
+    window.localStorage.removeItem(PENDING_BUILD_KEY);
+    setInterruptedBuild(false);
   }
 
   function choosePasteMode() {
@@ -141,17 +168,21 @@ export default function Home() {
       setError("Paste your course notes before building a study set.");
       return;
     }
+    try { window.localStorage.setItem(PENDING_BUILD_KEY, JSON.stringify({ mode: studySet?.mode ?? practiceMode, difficulty: nextDifficulty, count: nextCount })); } catch { /* The build can continue without a recovery checkpoint. */ }
+    setInterruptedBuild(false);
     setError(""); setProcessingStep(0); setLoading("generate");
     const form = new FormData();
     if (activeInputMode === "upload" && file) form.set("file", file); else form.set("text", sourceText);
     form.set("difficulty", nextDifficulty); form.set("count", String(nextCount));
+    form.set("mode", studySet?.mode ?? practiceMode);
     if (followUp?.length) form.set("followUp", JSON.stringify(followUp));
     try {
-      const response = await fetch("/api/study", { method: "POST", body: form });
+      const response = await fetch("/api/study", { method: "POST", headers: { "x-jah-client-id": getClientUsageId() }, body: form });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Could not make a study set.");
+      window.localStorage.removeItem(PENDING_BUILD_KEY);
       setStudySet(data); setDifficulty(nextDifficulty); setCount(nextCount); setIndex(0); setAnswers({}); setGrades(null); setChallengeLink(""); setChallengeNotice(""); setError(""); setDirection("next"); setModalOpen(true);
-    } catch (cause) { setError(cause instanceof Error ? cause.message : "Could not make a study set."); }
+    } catch (cause) { window.localStorage.removeItem(PENDING_BUILD_KEY); setInterruptedBuild(false); setError(cause instanceof Error ? cause.message : "Could not make a study set."); }
     finally { setLoading(""); }
   }
 
@@ -160,10 +191,16 @@ export default function Home() {
     setLoading("submit"); setError("");
     const questions = studySet.questions.map((question, questionIndex) => ({ question, studentAnswer: answers[questionIndex] }));
     try {
-      const response = await fetch("/api/study", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ questions }) });
+      const response = await fetch("/api/study", { method: "POST", headers: { "Content-Type": "application/json", "x-jah-client-id": getClientUsageId() }, body: JSON.stringify({ questions }) });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Could not mark your answers.");
-      setGrades(data.grades as Grade[]); setResultVariant((current) => current + 1); setChallengeLink(""); setChallengeNotice("");
+      const nextGrades = data.grades as Grade[];
+      const today = localDateKey(new Date());
+      const yesterdayDate = new Date(); yesterdayDate.setDate(yesterdayDate.getDate() - 1);
+      const yesterday = localDateKey(yesterdayDate);
+      const percent = Math.round(nextGrades.reduce((sum, grade) => sum + grade.score, 0) / Math.max(1, nextGrades.reduce((sum, grade) => sum + grade.maxMarks, 0)) * 100);
+      setStudyStats((current) => ({ streak: current.lastPracticeDay === today ? current.streak : current.lastPracticeDay === yesterday ? current.streak + 1 : 1, lastPracticeDay: today, bestPercent: Math.max(current.bestPercent, percent), completedRounds: current.completedRounds + 1 }));
+      setGrades(nextGrades); setResultVariant((current) => current + 1); setChallengeLink(""); setChallengeNotice("");
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Could not mark your answers."); }
     finally { setLoading(""); }
   }
@@ -177,7 +214,7 @@ export default function Home() {
       const response = await fetch("/api/challenges", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "create", title: studySet.title, ownerScore: totalScore, questions: studySet.questions }),
+        body: JSON.stringify({ action: "create", title: studySet.title, ownerName: challengeOwnerName, ownerScore: totalScore, questions: studySet.questions }),
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Could not create a challenge link.");
@@ -220,6 +257,7 @@ export default function Home() {
   const question = studySet?.questions[index];
   const lastQuestion = Boolean(studySet && index === studySet.questions.length - 1);
   const allAnswered = Boolean(studySet && studySet.questions.every((_, questionIndex) => Boolean(answers[questionIndex]?.trim())));
+  const answeredCount = studySet?.questions.filter((_, questionIndex) => Boolean(answers[questionIndex]?.trim())).length ?? 0;
   const totalScore = grades?.reduce((sum, grade) => sum + grade.score, 0) ?? 0;
   const totalMarks = grades?.reduce((sum, grade) => sum + grade.maxMarks, 0) ?? 0;
   const firstUncertainQuestion = studySet?.questions.findIndex((_, questionIndex) => isExplicitUncertainty(answers[questionIndex] ?? "")) ?? -1;
@@ -257,24 +295,32 @@ export default function Home() {
     <main className="jah-shell">
       <header className="topbar">
         <a className="brand" href="#top" aria-label="JAH home"><span className="brand-mark">J</span><span>JAH</span></a>
-        <div className="topbar-right"><span className="status-dot" /> YOUR PERSONAL STUDY COACH</div>
+        <div className="topbar-right"><span className="status-dot" /> YOUR PERSONAL STUDY COACH<PwaRegister /></div>
       </header>
 
       {studySet ? <section className="session-card" id="top">
         <div className="eyebrow"><span className="sparkle">✳</span> YOUR STUDY SESSION IS READY</div>
         <h1>{studySet.title}</h1>
         <p className="intro">{studySet.sourceName} · {studySet.questions.length} questions · {levelNames[studySet.difficulty]} difficulty</p>
+        {studyStats.completedRounds > 0 && <p className="session-stats"><strong>{studyStats.streak} day streak</strong><span>Best round {studyStats.bestPercent}%</span><span>{studyStats.completedRounds} rounds practiced on this device</span></p>}
         {studySet.sourceNotice && <p className="source-notice" role="note">{studySet.sourceNotice}</p>}
         {grades && <p className="session-score">Last round: <strong>{totalScore} / {totalMarks} marks</strong></p>}
         <div className="session-actions"><button className="submit-button" onClick={() => { setError(""); setModalOpen(true); }}>{grades ? "Review your results" : "Continue practice"} <span>↗</span></button><button className="secondary-button" onClick={() => { setStudySet(null); clearFile(); setGrades(null); setAnswers({}); setError(""); }}>Create another set</button></div>
       </section> : <>
+        <div className="landing-grid">
         <section className="hero" id="top">
           <div className="eyebrow"><span className="sparkle">✳</span> READY TO SPARK?</div>
           <h1>Make your notes<br />work <em>harder.</em></h1>
           <p className="intro">Bring your course material. JAH turns it into exam-style practice, clear feedback, and a smarter next round.</p>
+          <MascotMessage reaction="reading" className="hero-mascot" override={{ headline: "Ready when you are.", subtext: "Your notes become practice you can learn from." }} />
         </section>
         <section className="workbench" aria-label="Create a study session">
-          <div className="section-label"><span>01</span> ADD YOUR COURSE MATERIAL</div>
+          <div className="section-label"><span>01</span> {practiceMode === "past-paper" ? "ADD A PAST QUESTION PAPER" : "ADD YOUR COURSE MATERIAL"}</div>
+          <div className="material-mode" role="tablist" aria-label="Choose study mode">
+            <button type="button" role="tab" aria-selected={practiceMode === "notes"} className={practiceMode === "notes" ? "active" : ""} onClick={() => setPracticeMode("notes")}>Study notes</button>
+            <button type="button" role="tab" aria-selected={practiceMode === "past-paper"} className={practiceMode === "past-paper" ? "active" : ""} onClick={() => setPracticeMode("past-paper")}>Past questions</button>
+          </div>
+          <p className="mode-description">{practiceMode === "past-paper" ? "Upload a past paper. JAH will preserve its questions, let you attempt them one at a time, then explain your answers after marking." : "Upload notes or course material and JAH will build a fresh exam-style practice set."}</p>
           <div className="material-mode" role="tablist" aria-label="Choose course material input">
             <button type="button" role="tab" aria-selected={activeInputMode === "upload"} className={activeInputMode === "upload" ? "active" : ""} onClick={() => { setInputMode("upload"); setError(""); }}>Upload a file</button>
             <button type="button" role="tab" aria-selected={activeInputMode === "paste"} className={activeInputMode === "paste" ? "active" : ""} onClick={choosePasteMode}>Paste notes</button>
@@ -284,15 +330,16 @@ export default function Home() {
             <span className="file-icon">{file ? "✓" : "↑"}</span><span className="drop-copy"><strong>{file ? file.name : "Drop your course material here"}</strong><small>{file ? `${(file.size / 1024 / 1024).toFixed(2)} MB · Ready to study` : "PDF, Word (.docx), PowerPoint (.pptx), .txt, or .md · up to 20 MB"}</small></span>
             {file && <span className="remove-file" onClick={(event) => { event.stopPropagation(); clearFile(); setError(""); }}>Remove</span>}
           </button> : <label className="paste-notes"><span>Paste or type your course notes</span><textarea value={sourceText} onChange={(event) => setSourceText(event.target.value)} maxLength={500000} rows={7} placeholder="Copy notes from Word, Google Docs, or your course site and paste them here…" /><small>{sourceText.length.toLocaleString()} characters · Your notes are capped before being sent to AI</small></label>}
-          <p className="material-note">Text inside images and complex equations may not be extracted. For older Word files, save as .docx first.</p>
+          <p className="material-note">JAH reads printed English text in images. Handwriting and complex equations may be imperfect.</p>
           <div className="options-grid">
-            <label className="option-field">QUESTION COUNT<select value={count} onChange={(event) => setCount(Number(event.target.value))}>{[3, 5, 8, 10].map((value) => <option key={value} value={value}>{value} questions</option>)}</select></label>
+            <label className="option-field">QUESTION COUNT<select value={count} onChange={(event) => setCount(Number(event.target.value))}>{[3, 5, 8, 10, 15].map((value) => <option key={value} value={value}>{value} questions</option>)}</select></label>
             <label className="option-field">DIFFICULTY<select value={difficulty} onChange={(event) => setDifficulty(event.target.value as Difficulty)}>{levels.map((value) => <option key={value} value={value}>{levelNames[value]}</option>)}</select></label>
           </div>
-          <div className="form-footer"><span>Mixed exam questions · Instant AI marking · Notes are processed for this set and not saved by JAH</span><button className="submit-button" type="button" onClick={() => generateSet()} disabled={loading !== ""}>{loading === "generate" ? <><span className="spinner" /> Reading your notes</> : <>Build my study set <span>↗</span></>}</button></div>
+          <div className="form-footer"><span>Mixed exam questions · Instant AI marking · Notes are processed for this set and not saved by JAH</span><button className="submit-button" type="button" onClick={() => generateSet()} disabled={loading !== "" || !fileReady}>{loading === "generate" ? <><span className="spinner" /> Reading your material</> : <>{interruptedBuild ? "Resume study set" : "Build my study set"} <span>↗</span></>}</button></div>
           {loading === "generate" && <MascotMessage reaction="processing" variantIndex={processingStep} className="mascot-processing" />}
           {error && <p className="error" role="alert">{error}</p>}
         </section>
+        </div>
         <section className="how-it-works"><div className="how-title">A better way through your notes</div><div className="steps"><div><span>01</span><p><b>Build</b> a question set from your course material.</p></div><div><span>02</span><p><b>Practice</b> one focused question at a time.</p></div><div><span>03</span><p><b>Review</b> explanations, then take another round.</p></div></div></section>
       </>}
       {error && studySet && <p className="error" role="alert">{error}</p>}
@@ -309,8 +356,12 @@ export default function Home() {
             <div className="study-dialog-body">
               <div className="dialog-kicker">{levelNames[studySet.difficulty].toUpperCase()} PRACTICE <span>·</span> {studySet.questions.length} QUESTIONS</div>
               <h2 id="study-dialog-title">{studySet.title}</h2><p className="dialog-subtitle">{studySet.sourceName}</p>
-              <div className="dialog-progress-label"><span>QUESTION {index + 1} OF {studySet.questions.length}</span><span>{Object.values(answers).filter((value) => value.trim()).length} ANSWERED</span></div>
+              <div className="dialog-progress-label"><span>QUESTION {index + 1} OF {studySet.questions.length}</span><span>UNTIMED <i>·</i> {answeredCount} ANSWERED</span></div>
               <div className="dialog-progress"><span style={{ width: `${((index + 1) / studySet.questions.length) * 100}%` }} /></div>
+              <nav className="question-progress-dots" aria-label="Question navigation">{studySet.questions.map((item, questionIndex) => {
+                const isAnswered = Boolean(answers[questionIndex]?.trim());
+                return <button key={questionIndex} type="button" className={`${questionIndex === index ? "current" : ""}${isAnswered ? " answered" : ""}`} onClick={() => moveTo(questionIndex)} disabled={loading !== "" || (!isAnswered && questionIndex !== index)} aria-current={questionIndex === index ? "step" : undefined} aria-label={`Question ${questionIndex + 1}${isAnswered ? ", answered" : ", not answered"}`} title={`Question ${questionIndex + 1}${isAnswered ? " · answered" : ""}`}>{questionIndex + 1}</button>;
+              })}</nav>
               {question && <article className={`dialog-question enter-${direction}`} key={index}>
                 <div className="dialog-question-meta"><span>{typeNames[question.type]}</span><b>{question.marks} {question.marks === 1 ? "MARK" : "MARKS"}</b></div>
                 <h3>{question.question}</h3>
@@ -318,6 +369,7 @@ export default function Home() {
                   const letter = String.fromCharCode(65 + choiceIndex); const value = `${letter}. ${choice}`; const selected = answers[index] === value;
                   return <button key={`${letter}-${choice}`} className={`dialog-option${selected ? " selected" : ""}`} type="button" role="radio" aria-checked={selected} onClick={() => updateAnswer(index, value)}><span className="dialog-option-radio">{selected && <i />}</span><span className="dialog-option-letter">{letter}</span><span>{choice}</span></button>;
                 })}</div> : <><textarea className="dialog-answer" value={answers[index] ?? ""} onChange={(event) => updateAnswer(index, event.target.value)} rows={4} maxLength={4000} placeholder="Write your answer, or type ‘I don’t know’…" />{isExplicitUncertainty(answers[index] ?? "") && <p className="uncertainty-hint" role="status">No stress. I’ll explain this idea in your review and build the next practice round around it.</p>}</>}
+                {!question.choices?.length && answers[index]?.trim() && <p className="answer-live-pending" role="status">Answer saved. JAH will mark it when you submit.</p>}
               </article>}
               {error && <p className="dialog-error" role="alert">{error}</p>}
             </div>
@@ -325,7 +377,7 @@ export default function Home() {
             {lastQuestion && !allAnswered && <p className="dialog-submit-hint">Answer every question to submit your set.</p>}
           </> : <>
             <div className="study-dialog-body results-dialog-body"><div className="results-title-row"><div><div className="dialog-kicker">ROUND COMPLETE</div><h2 id="study-dialog-title">You put in the work.</h2><p className="dialog-subtitle">Your score: <strong>{totalScore} / {totalMarks}</strong> marks</p></div><MascotMessage reaction={resultMascotReaction} variantIndex={resultVariant} variables={{ score: `${totalScore}/${totalMarks}`, n: `${scorePercent}%` }} className="results-mascot" /></div><section className="follow-up-prompt"><b>{missedQuestions.length ? "Want a few more questions on the topics you missed?" : "Feeling ready? Want a harder set to stretch your knowledge?"}</b><span>{missedQuestions.length ? `JAH will build 3 fresh questions around ${Array.from(new Set(missedQuestions.map((item) => item.topic))).slice(0, 3).join(", ")}.` : "JAH will make 3 more challenging questions from your notes."}</span></section>
-              <section className="friend-challenge"><div><b>Challenge a friend</b><span>Same questions, no sign-up. Your source material stays private. Link expires in 7 days.</span></div>{challengeLink ? <div className="challenge-link-row"><input className="challenge-link-input" aria-label="Challenge link" readOnly value={challengeLink} onFocus={(event) => event.currentTarget.select()} /><button className="dialog-secondary" onClick={copyChallengeLink}>Copy link</button></div> : <button className="dialog-secondary challenge-create-button" disabled={loading !== ""} onClick={createChallengeLink}>{loading === "challenge" ? <><span className="spinner" /> Creating link</> : "Create challenge link"}</button>}{challengeNotice && <small className="challenge-notice" role="status">{challengeNotice}</small>}</section>
+              <section className="friend-challenge"><label className="challenge-name-field">Your nickname (optional)<input value={challengeOwnerName} maxLength={32} onChange={(event) => setChallengeOwnerName(event.target.value)} placeholder="Your friend" /></label><div><b>Challenge a friend</b><span>Same questions, no sign-up. Your source material stays private. Link expires in 7 days.</span></div>{challengeLink ? <div className="challenge-link-row"><input className="challenge-link-input" aria-label="Challenge link" readOnly value={challengeLink} onFocus={(event) => event.currentTarget.select()} /><button className="dialog-secondary" onClick={copyChallengeLink}>Copy link</button></div> : <button className="dialog-secondary challenge-create-button" disabled={loading !== ""} onClick={createChallengeLink}>{loading === "challenge" ? <><span className="spinner" /> Creating link</> : "Create challenge link"}</button>}{challengeNotice && <small className="challenge-notice" role="status">{challengeNotice}</small>}</section>
               <details className="results-review-details"><summary>Review topics, answers & explanations</summary>
               <section className="topic-insights" aria-label="Topic performance">
                 <article className="topic-insight-card topic-strong"><div className="topic-insight-heading"><span>↗</span><div><b>STRONG TOPICS</b><small>Keep building on these</small></div></div>

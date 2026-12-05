@@ -17,18 +17,20 @@ const challengeQuestionSchema = z.object({
 const challengePayloadSchema = z.object({
   id: z.string().regex(/^[A-Za-z0-9_-]{12}$/),
   title: z.string().min(1).max(200),
+  ownerName: z.string().trim().min(1).max(32).default("Your friend"),
   expiresAt: z.number().int().positive(),
   ownerScore: z.number().int().nonnegative(),
   ownerMaxMarks: z.number().int().positive(),
-  questions: z.array(challengeQuestionSchema).min(3).max(10),
+  questions: z.array(challengeQuestionSchema).min(3).max(15),
 });
 const legacyChallengePayloadSchema = z.object({
   id: z.string().uuid(),
   title: z.string().min(1).max(200),
+  ownerName: z.string().trim().min(1).max(32).default("Your friend"),
   expiresAt: z.number().int().positive(),
   ownerScore: z.number().int().nonnegative(),
   ownerMaxMarks: z.number().int().positive(),
-  questions: z.array(challengeQuestionSchema).min(3).max(10),
+  questions: z.array(challengeQuestionSchema).min(3).max(15),
 });
 
 export type ChallengeQuestion = z.infer<typeof challengeQuestionSchema>;
@@ -38,7 +40,7 @@ export type PublicChallenge = Omit<ChallengePayload, "questions"> & {
 };
 
 const CHALLENGE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
-const MAX_CHALLENGE_BYTES = 100_000;
+const MAX_CHALLENGE_BYTES = 200_000;
 const MAX_LEGACY_TOKEN_LENGTH = 8_000;
 const STORE_DIRECTORY = join(process.cwd(), ".data");
 const STORE_FILE = join(STORE_DIRECTORY, "challenges.json");

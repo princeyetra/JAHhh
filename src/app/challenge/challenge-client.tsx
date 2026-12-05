@@ -5,9 +5,10 @@ import Link from "next/link";
 import type { PublicChallenge } from "@/lib/challenges";
 import type { Grade } from "../study-session";
 import { MascotMessage, type MascotReactionId } from "../mascot";
+import { getClientUsageId } from "../study-session";
 
 type ReviewItem = { question: string; topic: string; answer: string; explanation: string };
-type ChallengeResult = { grades: Grade[]; ownerScore: number; ownerMaxMarks: number; review: ReviewItem[] };
+type ChallengeResult = { grades: Grade[]; ownerScore: number; ownerMaxMarks: number; ownerName: string; playerName: string; review: ReviewItem[] };
 
 export default function ChallengeClient() {
   const [token, setToken] = useState("");
@@ -15,6 +16,7 @@ export default function ChallengeClient() {
   const [challengeLoading, setChallengeLoading] = useState(true);
   const [index, setIndex] = useState(0);
   const [answers, setAnswers] = useState<string[]>([]);
+  const [playerName, setPlayerName] = useState("");
   const [result, setResult] = useState<ChallengeResult | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -58,8 +60,8 @@ export default function ChallengeClient() {
     try {
       const response = await fetch("/api/study", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ challengeToken: token, answers }),
+        headers: { "Content-Type": "application/json", "x-jah-client-id": getClientUsageId() },
+        body: JSON.stringify({ challengeToken: token, answers, playerName }),
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Could not mark this challenge.");
@@ -95,17 +97,19 @@ export default function ChallengeClient() {
       <header className="challenge-card-top"><span className="brand-mark">J</span><div><b>Study round</b><small>Challenge a friend · no sign-up</small></div></header>
       {result ? <div className="challenge-content">
         <p className="dialog-kicker">ROUND COMPLETE</p><h1 id="challenge-title">Score comparison</h1>{challengeReaction && <MascotMessage reaction={challengeReaction} variantIndex={challengeReactionVariant} variables={{ n: String(scoreGap), score: `${totalScore}–${result.ownerScore}` }} className="challenge-result-mascot" override={totalScore > result.ownerScore ? { headline: "You beat your friend!", subtext: "Send another challenge and defend your lead." } : totalScore === result.ownerScore ? { headline: "Dead heat.", subtext: "You and your friend are even. Rematch?" } : { headline: scoreGap <= 1 ? "So close." : "Good round.", subtext: `You missed by ${scoreGap} ${scoreGap === 1 ? "mark" : "marks"}. Rematch?` }} />}
-        <p className="challenge-score-line">You scored <strong>{totalScore}/{totalMarks}</strong> · Your friend scored <strong>{result.ownerScore}/{result.ownerMaxMarks}</strong></p>
-        <p className="challenge-score-note">Your answers were marked by JAH. Here’s what to take away from the round.</p>
+        <p className="challenge-score-line">{result.playerName} scored <strong>{totalScore}/{totalMarks}</strong> · {result.ownerName} scored <strong>{result.ownerScore}/{result.ownerMaxMarks}</strong></p>
+        <p className="challenge-score-note">{result.playerName} versus {result.ownerName}. Your answers were marked by JAH. Here’s what to take away from the round.</p>
         <div className="challenge-review-list">{result.review.map((item, questionIndex) => <details className="challenge-review" key={questionIndex}>
           <summary><span>Q{questionIndex + 1}</span><b>{result.grades[questionIndex].score}/{result.grades[questionIndex].maxMarks}</b><span>{item.question}</span></summary>
           <div><p><strong>Topic</strong>{item.topic}</p><p><strong>Correct answer</strong>{item.answer}</p><p><strong>Why it’s correct</strong>{item.explanation}</p><p><strong>Your feedback</strong>{result.grades[questionIndex].feedback}</p></div>
         </details>)}</div>
+        <button type="button" className="challenge-home-link challenge-rematch" onClick={() => { setResult(null); setAnswers(challenge.questions.map(() => "")); setIndex(0); setError(""); }}>Rematch this set</button>
         <Link className="challenge-home-link" href="/">Make your own study set</Link>
       </div> : <div className="challenge-content">
         <p className="dialog-kicker">FRIEND CHALLENGE <span>·</span> {challenge.questions.length} QUESTIONS</p>
         <h1 id="challenge-title">{challenge.title}</h1>
         <p className="challenge-intro">Take the same questions and see how your score compares. Your friend’s course PDF is never shared.</p>
+        <label className="challenge-name-field">Your nickname (optional)<input value={playerName} maxLength={32} onChange={(event) => setPlayerName(event.target.value)} placeholder="You" /></label>
         <div className="challenge-progress-label"><span>QUESTION {index + 1} OF {challenge.questions.length}</span><span>{answers.filter((answer) => answer.trim()).length} ANSWERED</span></div>
         <div className="dialog-progress"><span style={{ width: `${((index + 1) / challenge.questions.length) * 100}%` }} /></div>
         <article className="challenge-question" key={index}>
