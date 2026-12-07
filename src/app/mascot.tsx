@@ -1,4 +1,5 @@
 import mascotCopy from "../data/mascot-copy.json";
+import { Mascot as MascotImage, type MascotPose as ImagePose } from "./ui";
 
 export type MascotReactionId = (typeof mascotCopy.reactions)[number]["id"];
 export type MascotPose = (typeof mascotCopy.poses)[number];
@@ -41,9 +42,15 @@ export function MascotMessage({
   const selected = selectReaction(reaction, variantIndex, variables ?? {});
   const copy = override ?? selected;
   return <div className={`mascot-message${compact ? " mascot-message-compact" : ""}${className ? ` ${className}` : ""}`} role="status" aria-live="polite">
-    <MascotArt pose={selected.pose} />
+    <MascotImage pose={imagePose(selected.pose)} className={`mascot-art mascot-pose-${selected.pose}`} />
     <span><strong>{copy.headline}</strong><small>{copy.subtext}</small></span>
   </div>;
+}
+
+function imagePose(pose: MascotPose): ImagePose {
+  if (pose === "wrong" || pose === "close") return "encouraging";
+  if (pose === "perfect" || pose === "win") return "celebrating";
+  return "reading";
 }
 
 function MascotArt({ pose }: { pose: MascotPose }) {

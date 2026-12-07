@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { getClientUsageId, useStudySession, type Difficulty, type Grade, type Question, type StudySet } from "./study-session";
 import { MascotMessage } from "./mascot";
 import { PwaRegister } from "./pwa-register";
+import { Button, Card, Chip, Dropzone, Icon } from "./ui";
 
 const levels: Difficulty[] = ["foundation", "standard", "challenge"];
 const levelNames: Record<Difficulty, string> = { foundation: "Foundation", standard: "Standard", challenge: "Challenge" };
@@ -341,31 +342,31 @@ export default function Home() {
           <p className="intro">Bring your course material. JAH turns it into exam-style practice, clear feedback, and a smarter next round.</p>
           <MascotMessage reaction="reading" className="hero-mascot" override={{ headline: "Ready when you are.", subtext: "Your notes become practice you can learn from." }} />
         </section>
-        <section className="workbench" aria-label="Create a study session">
+        <Card className="workbench" aria-label="Create a study session">
           <div className="section-label"><span>01</span> {practiceMode === "past-paper" ? "ADD A PAST QUESTION PAPER" : "ADD YOUR COURSE MATERIAL"}</div>
-          <div className="material-mode" role="tablist" aria-label="Choose study mode">
-            <button type="button" role="tab" aria-selected={practiceMode === "notes"} className={practiceMode === "notes" ? "active" : ""} onClick={() => setPracticeMode("notes")}>Study notes</button>
-            <button type="button" role="tab" aria-selected={practiceMode === "past-paper"} className={practiceMode === "past-paper" ? "active" : ""} onClick={() => setPracticeMode("past-paper")}>Past questions</button>
+          <div className="material-mode" role="group" aria-label="Choose study mode">
+            <Chip type="button" selected={practiceMode === "notes"} onClick={() => setPracticeMode("notes")}>Study notes</Chip>
+            <Chip type="button" selected={practiceMode === "past-paper"} onClick={() => setPracticeMode("past-paper")}>Past questions</Chip>
           </div>
           <p className="mode-description">{practiceMode === "past-paper" ? "Upload a past paper and JAH will give you structured answers, working, and explanations for its questions." : "Upload notes or course material and JAH will build a fresh exam-style practice set."}</p>
-          <div className="material-mode" role="tablist" aria-label="Choose course material input">
-            <button type="button" role="tab" aria-selected={activeInputMode === "upload"} className={activeInputMode === "upload" ? "active" : ""} onClick={() => { setInputMode("upload"); setError(""); }}>Upload a file</button>
-            <button type="button" role="tab" aria-selected={activeInputMode === "paste"} className={activeInputMode === "paste" ? "active" : ""} onClick={choosePasteMode}>Paste notes</button>
+          <div className="material-mode input-mode" role="group" aria-label="Choose course material input">
+            <Chip type="button" selected={activeInputMode === "upload"} onClick={() => { setInputMode("upload"); setError(""); }}>Upload a file</Chip>
+            <Chip type="button" selected={activeInputMode === "paste"} onClick={choosePasteMode}>Paste notes</Chip>
           </div>
           <input ref={fileInput} className="visually-hidden" type="file" accept="application/pdf,.pdf,.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document,.pptx,application/vnd.openxmlformats-officedocument.presentationml.presentation,.txt,text/plain,.md,text/markdown" onChange={(event) => chooseFile(event.target.files?.[0])} />
-          {activeInputMode === "upload" ? <button className={`dropzone${file ? " has-file" : ""}`} type="button" onClick={() => fileInput.current?.click()} onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); chooseFile(event.dataTransfer.files[0]); }}>
-            <span className="file-icon">{file ? "✓" : "↑"}</span><span className="drop-copy"><strong>{file ? file.name : "Drop your course material here"}</strong><small>{file ? `${(file.size / 1024 / 1024).toFixed(2)} MB · Ready to study` : "PDF, Word (.docx), PowerPoint (.pptx), .txt, or .md · up to 20 MB"}</small></span>
+          {activeInputMode === "upload" ? <Dropzone hasFile={Boolean(file)} onClick={() => fileInput.current?.click()} onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); chooseFile(event.dataTransfer.files[0]); }}>
+            <span className="file-icon"><Icon name={file ? "check" : "upload"} size={24}/></span><span className="drop-copy"><strong>{file ? file.name : "Drop your course material here"}</strong><small>{file ? `${(file.size / 1024 / 1024).toFixed(2)} MB · Ready to study` : "PDF, Word (.docx), PowerPoint (.pptx), .txt, or .md · up to 20 MB"}</small></span>
             {file && <span className="remove-file" onClick={(event) => { event.stopPropagation(); clearFile(); setError(""); }}>Remove</span>}
-          </button> : <label className="paste-notes"><span>Paste or type your course notes</span><textarea value={sourceText} onChange={(event) => setSourceText(event.target.value)} maxLength={500000} rows={7} placeholder="Copy notes from Word, Google Docs, or your course site and paste them here…" /><small>{sourceText.length.toLocaleString()} characters · Your notes are capped before being sent to AI</small></label>}
+          </Dropzone> : <label className="paste-notes"><span>Paste or type your course notes</span><textarea value={sourceText} onChange={(event) => setSourceText(event.target.value)} maxLength={500000} rows={7} placeholder="Copy notes from Word, Google Docs, or your course site and paste them here…" /><small>{sourceText.length.toLocaleString()} characters · Your notes are capped before being sent to AI</small></label>}
           <p className="material-note">JAH reads printed English text in images. If needed, page images may be sent to the configured AI provider for reading. Images are processed temporarily and not stored.</p>
           <div className={`options-grid${practiceMode === "past-paper" ? " options-single" : ""}`}>
             <label className="option-field">{practiceMode === "past-paper" ? "QUESTIONS TO ANSWER" : "QUESTION COUNT"}<select value={count} onChange={(event) => setCount(Number(event.target.value))}>{[3, 5, 8, 10, 15].map((value) => <option key={value} value={value}>{value} questions</option>)}</select></label>
             {practiceMode !== "past-paper" && <label className="option-field">DIFFICULTY<select value={difficulty} onChange={(event) => setDifficulty(event.target.value as Difficulty)}>{levels.map((value) => <option key={value} value={value}>{levelNames[value]}</option>)}</select></label>}
           </div>
-          <div className="form-footer"><span>{practiceMode === "past-paper" ? "Structured answers · Clear working · Source references" : "Mixed exam questions · Instant AI marking · Notes are processed for this set and not saved by JAH"}</span><button className="submit-button" type="button" onClick={() => generateSet()} disabled={loading !== "" || !fileReady}>{loading === "generate" ? <><span className="spinner" /> {practiceMode === "past-paper" ? "Preparing answers" : "Reading your material"}</> : <>{interruptedBuild ? "Resume" : practiceMode === "past-paper" ? "Build answer guide" : "Build my study set"} <span>↗</span></>}</button></div>
+          <div className="form-footer"><span>{practiceMode === "past-paper" ? "Structured answers · Clear working · Source references" : "Mixed exam questions · Instant AI marking · Notes processed for this set, not saved by JAH"}</span><Button className="submit-button" type="button" onClick={() => generateSet()} disabled={loading !== "" || !fileReady}>{loading === "generate" ? <><span className="spinner" /> {practiceMode === "past-paper" ? "Preparing answers" : "Reading your material"}</> : <>{interruptedBuild ? "Resume" : practiceMode === "past-paper" ? "Build answer guide" : "Build my study set"} <span>↗</span></>}</Button></div>
           {loading === "generate" && <MascotMessage reaction="processing" variantIndex={processingStep} className="mascot-processing" />}
           {error && <p className="error" role="alert">{error}</p>}
-        </section>
+        </Card>
         </div>
         <section className="how-it-works"><div className="how-title">A better way through your notes</div><div className="steps"><div><span>01</span><p><b>Build</b> a question set from your course material.</p></div><div><span>02</span><p><b>Practice</b> one focused question at a time.</p></div><div><span>03</span><p><b>Review</b> explanations, then take another round.</p></div></div></section>
       </>}
