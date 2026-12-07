@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { getClientUsageId, useStudySession, type Difficulty, type Grade, type Question, type StudySet } from "./study-session";
 import { MascotMessage } from "./mascot";
 import { PwaRegister } from "./pwa-register";
-import { AnswerOption, Button, Card, Chip, Dropzone, Icon, ProgressDots, ScoreRing } from "./ui";
+import { AnswerOption, Button, Card, Chip, Dropzone, Icon, Modal, ProgressDots, ScoreRing, Toast } from "./ui";
 
 const levels: Difficulty[] = ["foundation", "standard", "challenge"];
 const levelNames: Record<Difficulty, string> = { foundation: "Foundation", standard: "Standard", challenge: "Challenge" };
@@ -103,6 +103,20 @@ function PastPaperAnswerGuide({ questions, pdfUrl }: { questions: Question[]; pd
   </div>;
 }
 
+function ExportSheet({ studySet, answers, onClose }: { studySet: StudySet; answers: Record<number, string>; onClose: () => void }) {
+  const [format, setFormat] = useState<"questions" | "inline" | "key">("inline");
+  const [includeAnswers, setIncludeAnswers] = useState(false);
+  const download = () => window.print();
+  return <Modal label="Export as PDF" onClose={onClose} className="export-sheet">
+    <header className="export-sheet-header"><div><p className="dialog-kicker">TAKE YOUR PRACTICE WITH YOU</p><h2>Export as PDF</h2><p className="dialog-subtitle">{studySet.sourceName} · {studySet.questions.length} questions</p></div><Button variant="icon" aria-label="Close export sheet" onClick={onClose}><Icon name="close"/></Button></header>
+    <div className="export-sheet-body"><fieldset><legend>Choose what to include</legend>
+      {([ ["questions", "Questions only"], ["inline", "Questions with answers"], ["key", "Questions first with an answer key at the end"] ] as const).map(([value, label]) => <label key={value} className={`export-choice${format === value ? " selected" : ""}`}><input type="radio" name="export-format" value={value} checked={format === value} onChange={() => setFormat(value)}/><span>{label}</span></label>)}
+      </fieldset><label className="export-checkbox"><input type="checkbox" checked={includeAnswers} onChange={(event) => setIncludeAnswers(event.target.checked)}/><span>Include my answers</span></label><div className="export-preview"><strong>Preview</strong><p>{format === "questions" ? "Questions only" : format === "inline" ? "Questions with answers" : "Questions + answer key at end"}</p><small>{includeAnswers ? "Your submitted responses will appear with the questions." : "Your responses will not appear in the PDF."}</small><span>{studySet.questions.length} questions · {studySet.questions.reduce((sum, item) => sum + item.marks, 0)} marks</span></div></div>
+    <footer className="export-sheet-actions"><Button variant="secondary" onClick={onClose}>Cancel</Button><Button onClick={download}><Icon name="download"/> Download / Print</Button></footer>
+    <div className="jah-print-document" aria-hidden="true"><h1>{studySet.title}</h1><p>{studySet.sourceName}</p>{studySet.questions.map((question, index) => <article key={index}><small>QUESTION {index + 1} · {question.marks} {question.marks === 1 ? "MARK" : "MARKS"}</small><h2>{question.question}</h2>{question.choices?.map((choice, choiceIndex) => <p key={choiceIndex}>{String.fromCharCode(65 + choiceIndex)}. {choice}</p>)}{includeAnswers && answers[index] && <p><b>Your answer:</b> {answers[index]}</p>}{format === "inline" && <p><b>Answer:</b> {question.answer}<br/><b>Explanation:</b> {question.explanation}</p>}</article>)}{format === "key" && <section className="print-answer-key"><h2>Answer key</h2>{studySet.questions.map((question, index) => <p key={index}><b>{index + 1}. {question.answer}</b> — {question.explanation}</p>)}</section>}</div>
+  </Modal>;
+}
+
 export default function Home() {
   const { file, setFile, sourceText, setSourceText, studySet, setStudySet, answers, setAnswers, index, setIndex, grades, setGrades, difficulty, setDifficulty, count, setCount, modalOpen, setModalOpen, resultVariant, setResultVariant, studyStats, setStudyStats, pdfUrl, fileReady } = useStudySession();
   const [loading, setLoading] = useState<"generate" | "submit" | "challenge" | "">("");
@@ -113,6 +127,7 @@ export default function Home() {
   const [copyToast, setCopyToast] = useState("");
   const [processingStep, setProcessingStep] = useState(0);
   const [inputMode, setInputMode] = useState<"upload" | "paste" | null>(null);
+  const [exportOpen, setExportOpen] = useState(false);
   const [practiceMode, setPracticeMode] = useState<"notes" | "past-paper">("notes");
   const [interruptedBuild, setInterruptedBuild] = useState(false);
   const activeInputMode = inputMode ?? (sourceText.trim() && !file ? "paste" : "upload");
@@ -420,11 +435,12 @@ export default function Home() {
               <div className="dialog-review-list">{studySet.questions.map((item, questionIndex) => <ResultQuestionReview key={questionIndex} question={item} questionIndex={questionIndex} grade={grades[questionIndex]} studentAnswer={answers[questionIndex] ?? ""} pdfUrl={pdfUrl} openByDefault={questionIndex === firstMissedQuestion} />)}</div></details>
               {error && <p className="dialog-error" role="alert">{error}</p>}
             </div>
-            <footer className="dialog-actions result-dialog-actions"><button className="dialog-secondary" onClick={() => setModalOpen(false)}>Finish for now</button><button className="dialog-primary" onClick={generateFollowUp} disabled={loading !== "" || !fileReady || (!file && !sourceText)}>{loading === "generate" ? <><span className="spinner" /> Preparing</> : !fileReady ? "Restoring your notes…" : (!file && !sourceText) ? "Source unavailable" : <>{missedQuestions.length ? "Yes, give me 3 more" : "Yes, challenge me"} <span>↗</span></>}</button></footer>
+            <footer className="dialog-actions result-dialog-actions"><button className="dialog-secondary" onClick={() => setModalOpen(false)}>Finish for now</button><button className="dialog-secondary export-open-button" onClick={() => setExportOpen(true)}><Icon name="download"/> Export PDF</button><button className="dialog-primary" onClick={generateFollowUp} disabled={loading !== "" || !fileReady || (!file && !sourceText)}>{loading === "generate" ? <><span className="spinner" /> Preparing</> : !fileReady ? "Restoring your notes…" : (!file && !sourceText) ? "Source unavailable" : <>{missedQuestions.length ? "Yes, give me 3 more" : "Yes, challenge me"} <span>↗</span></>}</button></footer>
           </>}
         </section>
       </div>}
-      {copyToast && <div className="copy-toast" role="status" aria-live="polite"><span aria-hidden="true">✓</span>{copyToast}</div>}
+      {studySet && exportOpen && <ExportSheet studySet={studySet} answers={answers} onClose={() => setExportOpen(false)} />}
+      <Toast message={copyToast} />
     </main>
   );
 }
