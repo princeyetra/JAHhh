@@ -42,7 +42,7 @@ export function MascotMessage({
   const selected = selectReaction(reaction, variantIndex, variables ?? {});
   const copy = override ?? selected;
   return <div className={`mascot-message${compact ? " mascot-message-compact" : ""}${className ? ` ${className}` : ""}`} role="status" aria-live="polite">
-    <MascotImage pose={imagePose(selected.pose)} className={`mascot-art mascot-pose-${selected.pose}`} />
+    <MascotImage pose={imagePose(selected.pose)} loading={className.includes("hero") ? "eager" : "lazy"} className={`mascot-art mascot-pose-${selected.pose}`} />
     <span><strong>{copy.headline}</strong><small>{copy.subtext}</small></span>
   </div>;
 }
