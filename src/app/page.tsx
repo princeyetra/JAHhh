@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { getClientUsageId, useStudySession, type Difficulty, type Grade, type Question } from "./study-session";
+import { getClientUsageId, useStudySession, type Difficulty, type Grade, type Question, type StudySet } from "./study-session";
 import { MascotMessage } from "./mascot";
 import { PwaRegister } from "./pwa-register";
 
@@ -14,6 +14,12 @@ function isExplicitUncertainty(answer: string) {
   return /^(?:no idea|i have no idea|i don't know|i do not know|i dont know|idk|not sure|i'm not sure|i am not sure|unsure|pass)(?: yet)?$/.test(normalized);
 }
 function localDateKey(date: Date) { return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`; }
+function pdfPageNumber(ref: string) { return ref.match(/^(?:PDF )?Page (\d+)(?:, diagram)?$/i)?.[1]; }
+
+function ImageReadWarning({ studySet, onRetry, busy }: { studySet: StudySet; onRetry: () => void; busy: boolean }) {
+  if (!studySet.sourceNotice) return null;
+  return <div className="source-notice-wrap"><p className="source-notice" role="note">{studySet.sourceNotice}</p>{studySet.unreadablePages?.length && studySet.visionAvailable && <button className="source-retry-button" type="button" onClick={onRetry} disabled={busy}>{busy ? <><span className="spinner" /> Reading images</> : "Read images more carefully"}</button>}</div>;
+}
 
 function ResultQuestionReview({
   question,
@@ -72,13 +78,28 @@ function ResultQuestionReview({
       <p><strong>Feedback</strong>{grade.feedback}</p>
       <p><strong>To level up</strong>{grade.improve}</p>
       <p><strong>Full model answer</strong>{grade.modelAnswer}</p>
-      <div className="question-source-links">{(question.sourceRefs ?? question.sourcePages?.map((page) => `PDF page ${page}`) ?? []).map((ref) => { const pdfPage = ref.match(/^PDF page (\d+)$/)?.[1]; return pdfPage && pdfUrl ? <a key={ref} href={`${pdfUrl}#page=${pdfPage}`} target="_blank" rel="noreferrer">Open {ref} ↗</a> : <span key={ref}>{ref}</span>; })}</div>
+      <div className="question-source-links">{(question.sourceRefs ?? question.sourcePages?.map((page) => `PDF page ${page}`) ?? []).map((ref) => { const pdfPage = pdfPageNumber(ref); return pdfPage && pdfUrl ? <a key={ref} href={`${pdfUrl}#page=${pdfPage}`} target="_blank" rel="noreferrer">Open {ref} ↗</a> : <span key={ref}>{ref}</span>; })}</div>
       <div className="question-feedback"><button type="button" className="question-flag-toggle" aria-expanded={flagOpen} onClick={() => { setFlagOpen((open) => !open); setFeedbackMessage(""); }}>Report a question or marking issue</button>
         {flagOpen && <form className="question-flag-form" onSubmit={sendFeedback}><label>What should we review?<select value={feedbackKind} onChange={(event) => setFeedbackKind(event.target.value as "question" | "marking")}><option value="question">The question or answer is unclear</option><option value="marking">My answer was marked unfairly</option></select></label><label>Optional note<textarea value={feedbackDetails} onChange={(event) => setFeedbackDetails(event.target.value)} maxLength={1200} rows={2} placeholder="Tell us what seemed off." /></label><p>Saved privately for review. Your name and PDF are not attached.</p><div><button type="submit" className="dialog-primary" disabled={feedbackLoading}>{feedbackLoading ? "Sending…" : "Send report"}</button><button type="button" className="dialog-secondary" disabled={feedbackLoading} onClick={() => setFlagOpen(false)}>Cancel</button></div></form>}
         {feedbackMessage && <small className="question-feedback-status" role="status">{feedbackMessage}</small>}
       </div>
     </div>
   </details>;
+}
+
+function PastPaperAnswerGuide({ questions, pdfUrl }: { questions: Question[]; pdfUrl: string }) {
+  return <div className="study-dialog-body answer-guide-body">
+    <div className="dialog-kicker">PAST PAPER ANSWER GUIDE <span>·</span> {questions.length} ANSWERS</div>
+    <p className="answer-guide-intro">Work through the answers and reasoning, then revisit the linked pages in your paper.</p>
+    <div className="answer-guide-list">{questions.map((item, index) => <article className="answer-guide-item" key={`${index}-${item.topic}`}>
+      <div className="answer-guide-meta"><span>ANSWER {index + 1} · {item.topic}</span><b>{item.marks} {item.marks === 1 ? "MARK" : "MARKS"}</b></div>
+      <h3>{item.question}</h3>
+      {item.choices?.length ? <ol className="answer-guide-choices" type="A">{item.choices.map((choice) => <li key={choice}>{choice}</li>)}</ol> : null}
+      <section className="answer-guide-answer"><strong>STRUCTURED ANSWER</strong><p>{item.answer}</p></section>
+      <section className="answer-guide-reasoning"><strong>WHY</strong><p>{item.explanation}</p></section>
+      <div className="question-source-links">{(item.sourceRefs ?? item.sourcePages?.map((page) => `PDF page ${page}`) ?? []).map((ref) => { const pdfPage = pdfPageNumber(ref); return pdfPage && pdfUrl ? <a key={ref} href={`${pdfUrl}#page=${pdfPage}`} target="_blank" rel="noreferrer">Open {ref} ↗</a> : <span key={ref}>{ref}</span>; })}</div>
+    </article>)}</div>
+  </div>;
 }
 
 export default function Home() {
@@ -162,7 +183,7 @@ export default function Home() {
     setError("");
   }
 
-  async function generateSet(nextDifficulty = difficulty, nextCount = count, followUp?: Array<{ topic: string; question: string; studentAnswer: string; correctAnswer: string; explanation: string; sourceRefs: string[] }>) {
+  async function generateSet(nextDifficulty = difficulty, nextCount = count, followUp?: Array<{ topic: string; question: string; studentAnswer: string; correctAnswer: string; explanation: string; sourceRefs: string[] }>, visionPages?: number[]) {
     if (activeInputMode === "upload" && !file) { fileInput.current?.click(); return; }
     if (activeInputMode === "paste" && !sourceText.trim()) {
       setError("Paste your course notes before building a study set.");
@@ -176,6 +197,7 @@ export default function Home() {
     form.set("difficulty", nextDifficulty); form.set("count", String(nextCount));
     form.set("mode", studySet?.mode ?? practiceMode);
     if (followUp?.length) form.set("followUp", JSON.stringify(followUp));
+    if (visionPages?.length) form.set("visionPages", JSON.stringify(visionPages));
     try {
       const response = await fetch("/api/study", { method: "POST", headers: { "x-jah-client-id": getClientUsageId() }, body: form });
       const data = await response.json();
@@ -184,6 +206,11 @@ export default function Home() {
       setStudySet(data); setDifficulty(nextDifficulty); setCount(nextCount); setIndex(0); setAnswers({}); setGrades(null); setChallengeLink(""); setChallengeNotice(""); setError(""); setDirection("next"); setModalOpen(true);
     } catch (cause) { window.localStorage.removeItem(PENDING_BUILD_KEY); setInterruptedBuild(false); setError(cause instanceof Error ? cause.message : "Could not make a study set."); }
     finally { setLoading(""); }
+  }
+
+  function readImagesMoreCarefully() {
+    if (!studySet?.unreadablePages?.length || !studySet.visionAvailable) return;
+    void generateSet(difficulty, studySet.questions.length, undefined, studySet.unreadablePages);
   }
 
   async function submitAnswers() {
@@ -301,11 +328,11 @@ export default function Home() {
       {studySet ? <section className="session-card" id="top">
         <div className="eyebrow"><span className="sparkle">✳</span> YOUR STUDY SESSION IS READY</div>
         <h1>{studySet.title}</h1>
-        <p className="intro">{studySet.sourceName} · {studySet.questions.length} questions · {levelNames[studySet.difficulty]} difficulty</p>
+        <p className="intro">{studySet.sourceName} · {studySet.questions.length} {studySet.mode === "past-paper" ? "structured answers" : `questions · ${levelNames[studySet.difficulty]} difficulty`}</p>
         {studyStats.completedRounds > 0 && <p className="session-stats"><strong>{studyStats.streak} day streak</strong><span>Best round {studyStats.bestPercent}%</span><span>{studyStats.completedRounds} rounds practiced on this device</span></p>}
-        {studySet.sourceNotice && <p className="source-notice" role="note">{studySet.sourceNotice}</p>}
+        <ImageReadWarning studySet={studySet} onRetry={readImagesMoreCarefully} busy={loading !== "" || !fileReady} />
         {grades && <p className="session-score">Last round: <strong>{totalScore} / {totalMarks} marks</strong></p>}
-        <div className="session-actions"><button className="submit-button" onClick={() => { setError(""); setModalOpen(true); }}>{grades ? "Review your results" : "Continue practice"} <span>↗</span></button><button className="secondary-button" onClick={() => { setStudySet(null); clearFile(); setGrades(null); setAnswers({}); setError(""); }}>Create another set</button></div>
+        <div className="session-actions"><button className="submit-button" onClick={() => { setError(""); setModalOpen(true); }}>{studySet.mode === "past-paper" ? "Open answer guide" : grades ? "Review your results" : "Continue practice"} <span>↗</span></button><button className="secondary-button" onClick={() => { setStudySet(null); clearFile(); setGrades(null); setAnswers({}); setError(""); }}>Create another set</button></div>
       </section> : <>
         <div className="landing-grid">
         <section className="hero" id="top">
@@ -320,7 +347,7 @@ export default function Home() {
             <button type="button" role="tab" aria-selected={practiceMode === "notes"} className={practiceMode === "notes" ? "active" : ""} onClick={() => setPracticeMode("notes")}>Study notes</button>
             <button type="button" role="tab" aria-selected={practiceMode === "past-paper"} className={practiceMode === "past-paper" ? "active" : ""} onClick={() => setPracticeMode("past-paper")}>Past questions</button>
           </div>
-          <p className="mode-description">{practiceMode === "past-paper" ? "Upload a past paper. JAH will preserve its questions, let you attempt them one at a time, then explain your answers after marking." : "Upload notes or course material and JAH will build a fresh exam-style practice set."}</p>
+          <p className="mode-description">{practiceMode === "past-paper" ? "Upload a past paper and JAH will give you structured answers, working, and explanations for its questions." : "Upload notes or course material and JAH will build a fresh exam-style practice set."}</p>
           <div className="material-mode" role="tablist" aria-label="Choose course material input">
             <button type="button" role="tab" aria-selected={activeInputMode === "upload"} className={activeInputMode === "upload" ? "active" : ""} onClick={() => { setInputMode("upload"); setError(""); }}>Upload a file</button>
             <button type="button" role="tab" aria-selected={activeInputMode === "paste"} className={activeInputMode === "paste" ? "active" : ""} onClick={choosePasteMode}>Paste notes</button>
@@ -330,12 +357,12 @@ export default function Home() {
             <span className="file-icon">{file ? "✓" : "↑"}</span><span className="drop-copy"><strong>{file ? file.name : "Drop your course material here"}</strong><small>{file ? `${(file.size / 1024 / 1024).toFixed(2)} MB · Ready to study` : "PDF, Word (.docx), PowerPoint (.pptx), .txt, or .md · up to 20 MB"}</small></span>
             {file && <span className="remove-file" onClick={(event) => { event.stopPropagation(); clearFile(); setError(""); }}>Remove</span>}
           </button> : <label className="paste-notes"><span>Paste or type your course notes</span><textarea value={sourceText} onChange={(event) => setSourceText(event.target.value)} maxLength={500000} rows={7} placeholder="Copy notes from Word, Google Docs, or your course site and paste them here…" /><small>{sourceText.length.toLocaleString()} characters · Your notes are capped before being sent to AI</small></label>}
-          <p className="material-note">JAH reads printed English text in images. Handwriting and complex equations may be imperfect.</p>
-          <div className="options-grid">
-            <label className="option-field">QUESTION COUNT<select value={count} onChange={(event) => setCount(Number(event.target.value))}>{[3, 5, 8, 10, 15].map((value) => <option key={value} value={value}>{value} questions</option>)}</select></label>
-            <label className="option-field">DIFFICULTY<select value={difficulty} onChange={(event) => setDifficulty(event.target.value as Difficulty)}>{levels.map((value) => <option key={value} value={value}>{levelNames[value]}</option>)}</select></label>
+          <p className="material-note">JAH reads printed English text in images. If needed, page images may be sent to the configured AI provider for reading. Images are processed temporarily and not stored.</p>
+          <div className={`options-grid${practiceMode === "past-paper" ? " options-single" : ""}`}>
+            <label className="option-field">{practiceMode === "past-paper" ? "QUESTIONS TO ANSWER" : "QUESTION COUNT"}<select value={count} onChange={(event) => setCount(Number(event.target.value))}>{[3, 5, 8, 10, 15].map((value) => <option key={value} value={value}>{value} questions</option>)}</select></label>
+            {practiceMode !== "past-paper" && <label className="option-field">DIFFICULTY<select value={difficulty} onChange={(event) => setDifficulty(event.target.value as Difficulty)}>{levels.map((value) => <option key={value} value={value}>{levelNames[value]}</option>)}</select></label>}
           </div>
-          <div className="form-footer"><span>Mixed exam questions · Instant AI marking · Notes are processed for this set and not saved by JAH</span><button className="submit-button" type="button" onClick={() => generateSet()} disabled={loading !== "" || !fileReady}>{loading === "generate" ? <><span className="spinner" /> Reading your material</> : <>{interruptedBuild ? "Resume study set" : "Build my study set"} <span>↗</span></>}</button></div>
+          <div className="form-footer"><span>{practiceMode === "past-paper" ? "Structured answers · Clear working · Source references" : "Mixed exam questions · Instant AI marking · Notes are processed for this set and not saved by JAH"}</span><button className="submit-button" type="button" onClick={() => generateSet()} disabled={loading !== "" || !fileReady}>{loading === "generate" ? <><span className="spinner" /> {practiceMode === "past-paper" ? "Preparing answers" : "Reading your material"}</> : <>{interruptedBuild ? "Resume" : practiceMode === "past-paper" ? "Build answer guide" : "Build my study set"} <span>↗</span></>}</button></div>
           {loading === "generate" && <MascotMessage reaction="processing" variantIndex={processingStep} className="mascot-processing" />}
           {error && <p className="error" role="alert">{error}</p>}
         </section>
@@ -348,14 +375,19 @@ export default function Home() {
       {studySet && modalOpen && <div className="study-dialog-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget && !loading) setModalOpen(false); }}>
         <section className="study-dialog" role="dialog" aria-modal="true" aria-labelledby="study-dialog-title">
           <header className="dialog-art-header">
-            <div className="dialog-brand"><span className="brand-mark">J</span><span><b>Study round</b><small>{levelNames[studySet.difficulty]} practice</small></span></div>
+            <div className="dialog-brand"><span className="brand-mark">J</span><span><b>{studySet.mode === "past-paper" ? "Answer guide" : "Study round"}</b><small>{studySet.mode === "past-paper" ? "Past questions" : `${levelNames[studySet.difficulty]} practice`}</small></span></div>
             <button className="dialog-close" aria-label="Close quiz" onClick={() => !loading && setModalOpen(false)}>×</button>
             <svg className="study-art" viewBox="0 0 180 112" role="img" aria-label="A book and pencil"><ellipse cx="90" cy="101" rx="53" ry="6" fill="#d8eae3"/><path d="M37 78c16-7 33-7 52 0v19c-19-7-36-7-52 0V78Z" fill="#fff" stroke="#81a99a" strokeWidth="2"/><path d="M89 78c17-7 34-7 53 0v19c-19-7-36-7-53 0V78Z" fill="#f8fffb" stroke="#81a99a" strokeWidth="2"/><path d="M89 79v20M49 84c11-3 21-2 31 2M101 86c11-4 21-4 31-1" fill="none" stroke="#a6c5b8" strokeWidth="2" strokeLinecap="round"/><path d="m119 30 9 4-30 39-9 5 2-10 28-38Z" fill="#e88770" stroke="#ca6f5a" strokeWidth="2"/><path d="m90 78 2-10 7 5-9 5Z" fill="#f0c58a"/><path d="M56 53c3-13 12-21 25-21" fill="none" stroke="#d6a95f" strokeWidth="2" strokeDasharray="3 5" strokeLinecap="round"/><path d="m48 46 5 3-5 3-3-5 3-1Zm89-19 4 2-4 3-3-4 3-1Z" fill="#d6a95f"/></svg>
           </header>
-          {!grades ? <>
+          {studySet.mode === "past-paper" ? <>
+            <PastPaperAnswerGuide questions={studySet.questions} pdfUrl={pdfUrl} />
+            <ImageReadWarning studySet={studySet} onRetry={readImagesMoreCarefully} busy={loading !== "" || !fileReady} />
+            <footer className="dialog-actions answer-guide-actions"><button className="dialog-secondary" onClick={() => setModalOpen(false)}>Close answer guide</button></footer>
+          </> : !grades ? <>
             <div className="study-dialog-body">
               <div className="dialog-kicker">{levelNames[studySet.difficulty].toUpperCase()} PRACTICE <span>·</span> {studySet.questions.length} QUESTIONS</div>
               <h2 id="study-dialog-title">{studySet.title}</h2><p className="dialog-subtitle">{studySet.sourceName}</p>
+              <ImageReadWarning studySet={studySet} onRetry={readImagesMoreCarefully} busy={loading !== "" || !fileReady} />
               <div className="dialog-progress-label"><span>QUESTION {index + 1} OF {studySet.questions.length}</span><span>UNTIMED <i>·</i> {answeredCount} ANSWERED</span></div>
               <div className="dialog-progress"><span style={{ width: `${((index + 1) / studySet.questions.length) * 100}%` }} /></div>
               <nav className="question-progress-dots" aria-label="Question navigation">{studySet.questions.map((item, questionIndex) => {
@@ -376,15 +408,15 @@ export default function Home() {
             <footer className="dialog-actions"><button className="dialog-secondary" onClick={() => moveTo(index - 1)} disabled={index === 0 || loading !== ""}>← Previous</button><button className="dialog-secondary" onClick={() => moveTo(index + 1)} disabled={lastQuestion || loading !== ""}>Next →</button><button className="dialog-primary" onClick={submitAnswers} disabled={!lastQuestion || !allAnswered || loading !== ""}>{loading === "submit" ? <><span className="spinner" /> Checking</> : <>Submit answers <span>✓</span></>}</button></footer>
             {lastQuestion && !allAnswered && <p className="dialog-submit-hint">Answer every question to submit your set.</p>}
           </> : <>
-            <div className="study-dialog-body results-dialog-body"><div className="results-title-row"><div><div className="dialog-kicker">ROUND COMPLETE</div><h2 id="study-dialog-title">You put in the work.</h2><p className="dialog-subtitle">Your score: <strong>{totalScore} / {totalMarks}</strong> marks</p></div><MascotMessage reaction={resultMascotReaction} variantIndex={resultVariant} variables={{ score: `${totalScore}/${totalMarks}`, n: `${scorePercent}%` }} className="results-mascot" /></div><section className="follow-up-prompt"><b>{missedQuestions.length ? "Want a few more questions on the topics you missed?" : "Feeling ready? Want a harder set to stretch your knowledge?"}</b><span>{missedQuestions.length ? `JAH will build 3 fresh questions around ${Array.from(new Set(missedQuestions.map((item) => item.topic))).slice(0, 3).join(", ")}.` : "JAH will make 3 more challenging questions from your notes."}</span></section>
+            <div className="study-dialog-body results-dialog-body"><div className="results-title-row"><div><div className="dialog-kicker">ROUND COMPLETE</div><h2 id="study-dialog-title">You put in the work.</h2><p className="dialog-subtitle">Your score: <strong>{totalScore} / {totalMarks}</strong> marks</p></div><MascotMessage reaction={resultMascotReaction} variantIndex={resultVariant} variables={{ score: `${totalScore}/${totalMarks}`, n: `${scorePercent}%` }} className="results-mascot" /></div><ImageReadWarning studySet={studySet} onRetry={readImagesMoreCarefully} busy={loading !== "" || !fileReady} /><section className="follow-up-prompt"><b>{missedQuestions.length ? "Want a few more questions on the topics you missed?" : "Feeling ready? Want a harder set to stretch your knowledge?"}</b><span>{missedQuestions.length ? `JAH will build 3 fresh questions around ${Array.from(new Set(missedQuestions.map((item) => item.topic))).slice(0, 3).join(", ")}.` : "JAH will make 3 more challenging questions from your notes."}</span></section>
               <section className="friend-challenge"><label className="challenge-name-field">Your nickname (optional)<input value={challengeOwnerName} maxLength={32} onChange={(event) => setChallengeOwnerName(event.target.value)} placeholder="Your friend" /></label><div><b>Challenge a friend</b><span>Same questions, no sign-up. Your source material stays private. Link expires in 7 days.</span></div>{challengeLink ? <div className="challenge-link-row"><input className="challenge-link-input" aria-label="Challenge link" readOnly value={challengeLink} onFocus={(event) => event.currentTarget.select()} /><button className="dialog-secondary" onClick={copyChallengeLink}>Copy link</button></div> : <button className="dialog-secondary challenge-create-button" disabled={loading !== ""} onClick={createChallengeLink}>{loading === "challenge" ? <><span className="spinner" /> Creating link</> : "Create challenge link"}</button>}{challengeNotice && <small className="challenge-notice" role="status">{challengeNotice}</small>}</section>
               <details className="results-review-details"><summary>Review topics, answers & explanations</summary>
               <section className="topic-insights" aria-label="Topic performance">
                 <article className="topic-insight-card topic-strong"><div className="topic-insight-heading"><span>↗</span><div><b>STRONG TOPICS</b><small>Keep building on these</small></div></div>
-                  {strongTopics.length ? strongTopics.map((topic) => <div className="topic-insight-item" key={topic.topic}><div className="topic-insight-name"><b>{topic.topic}</b><strong>{topic.percentage}% · {topic.earned}/{topic.possible}</strong></div><div className="topic-meter"><span style={{ width: `${topic.percentage}%` }} /></div><div className="topic-source-links">{topic.refs.length ? topic.refs.map((ref) => { const pdfPage = ref.match(/^PDF page (\d+)$/)?.[1]; return pdfPage && pdfUrl ? <a key={ref} href={`${pdfUrl}#page=${pdfPage}`} target="_blank" rel="noreferrer">Review {ref} ↗</a> : <span key={ref}>{ref}</span>; }) : <span>Source reference unavailable</span>}</div></div>) : <p className="topic-empty">No topic reached 70% this round. Use the review links below to strengthen the foundations.</p>}
+                  {strongTopics.length ? strongTopics.map((topic) => <div className="topic-insight-item" key={topic.topic}><div className="topic-insight-name"><b>{topic.topic}</b><strong>{topic.percentage}% · {topic.earned}/{topic.possible}</strong></div><div className="topic-meter"><span style={{ width: `${topic.percentage}%` }} /></div><div className="topic-source-links">{topic.refs.length ? topic.refs.map((ref) => { const pdfPage = pdfPageNumber(ref); return pdfPage && pdfUrl ? <a key={ref} href={`${pdfUrl}#page=${pdfPage}`} target="_blank" rel="noreferrer">Review {ref} ↗</a> : <span key={ref}>{ref}</span>; }) : <span>Source reference unavailable</span>}</div></div>) : <p className="topic-empty">No topic reached 70% this round. Use the review links below to strengthen the foundations.</p>}
                 </article>
                 <article className="topic-insight-card topic-review"><div className="topic-insight-heading"><span>↺</span><div><b>WORTH ANOTHER LOOK</b><small>Focus your next review here</small></div></div>
-                  {revisitTopics.length ? revisitTopics.map((topic) => <div className="topic-insight-item" key={topic.topic}><div className="topic-insight-name"><b>{topic.topic}</b><strong>{topic.percentage}% · {topic.earned}/{topic.possible}</strong></div><div className="topic-meter"><span style={{ width: `${topic.percentage}%` }} /></div><div className="topic-source-links">{topic.refs.length ? topic.refs.map((ref) => { const pdfPage = ref.match(/^PDF page (\d+)$/)?.[1]; return pdfPage && pdfUrl ? <a key={ref} href={`${pdfUrl}#page=${pdfPage}`} target="_blank" rel="noreferrer">Review {ref} ↗</a> : <span key={ref}>{ref}</span>; }) : <span>Source reference unavailable</span>}</div></div>) : <p className="topic-empty">You scored 70% or higher on every topic. Nice work.</p>}
+                  {revisitTopics.length ? revisitTopics.map((topic) => <div className="topic-insight-item" key={topic.topic}><div className="topic-insight-name"><b>{topic.topic}</b><strong>{topic.percentage}% · {topic.earned}/{topic.possible}</strong></div><div className="topic-meter"><span style={{ width: `${topic.percentage}%` }} /></div><div className="topic-source-links">{topic.refs.length ? topic.refs.map((ref) => { const pdfPage = pdfPageNumber(ref); return pdfPage && pdfUrl ? <a key={ref} href={`${pdfUrl}#page=${pdfPage}`} target="_blank" rel="noreferrer">Review {ref} ↗</a> : <span key={ref}>{ref}</span>; }) : <span>Source reference unavailable</span>}</div></div>) : <p className="topic-empty">You scored 70% or higher on every topic. Nice work.</p>}
                 </article>
               </section>
               <div className="dialog-review-list">{studySet.questions.map((item, questionIndex) => <ResultQuestionReview key={questionIndex} question={item} questionIndex={questionIndex} grade={grades[questionIndex]} studentAnswer={answers[questionIndex] ?? ""} pdfUrl={pdfUrl} openByDefault={questionIndex === firstMissedQuestion} />)}</div></details>

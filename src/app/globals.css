@@ -494,3 +494,25 @@ footer{border-color:#e4e8f2;color:#788397}
 @media(max-width:620px){.material-mode{margin-top:-2px}.material-mode button{min-height:36px;padding:0 14px;font-size:10px}.paste-notes textarea{min-height:150px;padding:12px;font-size:12px}.material-note{font-size:9px}}
 .challenge-name-field{display:grid;gap:5px;margin:14px 0;color:#657287;font-size:10px;font-weight:750}.challenge-name-field input{width:min(100%,320px);min-height:39px;padding:0 11px;border:1px solid #d9dfed;border-radius:9px;background:#fff;color:#26334a;font:inherit;font-weight:500}.challenge-rematch{margin:18px 10px 0 0;border:1px solid #d5daee;background:#fff;color:#403bc7;box-shadow:none}
 @media(max-width:580px){.topbar-right:has(.install-app-button){display:flex;gap:0;padding:0;background:transparent;font-size:0;letter-spacing:0}.topbar-right:has(.install-app-button)>.status-dot{display:none}}
+/* Past-paper mode is an answer guide, not an interactive quiz. */
+.options-grid.options-single{grid-template-columns:minmax(0,1fr)}
+.answer-guide-body{flex:1 1 auto}
+.answer-guide-intro{margin:10px 0 18px;color:#627286;font-size:13px;line-height:1.6}
+.answer-guide-list{display:grid;gap:13px}
+.answer-guide-item{padding:16px 17px;border:1px solid #dfe5f0;border-radius:12px;background:#fff}
+.answer-guide-meta{display:flex;justify-content:space-between;gap:12px;color:#168774;font-size:9px;font-weight:800;letter-spacing:.8px}
+.answer-guide-meta b{color:#a77942;white-space:nowrap}
+.answer-guide-item h3{margin:10px 0 14px;color:#253248;font-size:16px;font-weight:700;line-height:1.5;white-space:pre-wrap}
+.answer-guide-choices{margin:0 0 14px;padding-left:28px;color:#4e5e72;font-size:12px;line-height:1.7}
+.answer-guide-answer,.answer-guide-reasoning{margin-top:10px;padding:12px 13px;border-radius:9px;background:#eff8f3}
+.answer-guide-reasoning{border:1px solid #e5e9f1;background:#f7f8fc}
+.answer-guide-answer strong,.answer-guide-reasoning strong{display:block;margin-bottom:6px;color:#16806a;font-size:9px;letter-spacing:.8px}
+.answer-guide-reasoning strong{color:#627286}
+.answer-guide-answer p,.answer-guide-reasoning p{margin:0;color:#3e5148;font-size:12px;line-height:1.65;white-space:pre-wrap}
+.answer-guide-reasoning p{color:#536176}
+.answer-guide-item .question-source-links{margin-top:10px}
+.answer-guide-actions{justify-content:flex-end}
+.answer-guide-actions .dialog-secondary{min-width:150px}
+@media(max-width:620px){.answer-guide-body{padding:17px 16px 12px}.answer-guide-intro{font-size:11px}.answer-guide-item{padding:13px}.answer-guide-item h3{font-size:14px}.answer-guide-answer p,.answer-guide-reasoning p{font-size:11px}.answer-guide-actions{padding:11px 16px calc(13px + env(safe-area-inset-bottom))}.answer-guide-actions .dialog-secondary{min-height:43px}}
+
+.source-notice-wrap{display:grid;justify-items:start;gap:8px}.source-retry-button{min-height:36px;padding:0 13px;border:1px solid #d8dcff;border-radius:999px;background:#fff;color:#403bc7;font:inherit;font-size:11px;font-weight:800;cursor:pointer}.source-retry-button:disabled{opacity:.6;cursor:wait}.source-retry-button .spinner{display:inline-block;width:12px;height:12px;margin-right:6px;vertical-align:-2px}

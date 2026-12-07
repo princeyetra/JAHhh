@@ -101,6 +101,32 @@ export async function consumeAiUsage(request: Request, kind: LimitKind, cacheHit
   if (!allowed) throw new UsageLimitError("You’ve reached today’s practice limit. Come back tomorrow and keep going.", 429);
 }
 
+export async function consumeAiOcrUsage(request: Request) {
+  const day = dayKey();
+  const address = requestAddress(request);
+  const keys = [
+    `jah:usage:${day}:ip:${digest(address).slice(0, 32)}`,
+    `jah:usage:${day}:global-ai-calls`,
+  ];
+  const limits = [
+    positiveInteger("JAH_DAILY_AI_REQUESTS_PER_IP", 60),
+    positiveInteger("JAH_DAILY_AI_CALLS_GLOBAL", 2000),
+  ];
+  const amounts = [1, 1];
+  let allowed: boolean;
+  try {
+    const sharedResult = await redisConsume(keys, limits, amounts);
+    allowed = sharedResult ?? localConsume(keys, limits, amounts);
+  } catch (error) {
+    console.error("JAH shared OCR usage limiter failed:", error);
+    if (process.env.NODE_ENV === "production" && process.env.JAH_REQUIRE_SHARED_LIMITS === "true") {
+      throw new UsageLimitError("JAH is temporarily protecting its AI service. Please try again shortly.", 503);
+    }
+    allowed = localConsume(keys, limits, amounts);
+  }
+  if (!allowed) throw new UsageLimitError("JAH has reached today's AI processing limit. Try again tomorrow.", 429);
+}
+
 export class UsageLimitError extends Error {
   constructor(message: string, public readonly status: number) {
     super(message);

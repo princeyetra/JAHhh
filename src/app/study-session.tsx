@@ -14,7 +14,7 @@ export type Question = {
   answer: string;
   explanation: string;
 };
-export type StudySet = { title: string; sourceName: string; sourceType?: "pdf" | "docx" | "pptx" | "txt" | "md" | "pasted"; sourceNotice?: string; mode?: "notes" | "past-paper"; difficulty: Difficulty; questions: Question[] };
+export type StudySet = { title: string; sourceName: string; sourceType?: "pdf" | "docx" | "pptx" | "txt" | "md" | "pasted"; sourceNotice?: string; unreadablePages?: number[]; visionAvailable?: boolean; mode?: "notes" | "past-paper"; difficulty: Difficulty; questions: Question[] };
 export type Grade = { score: number; maxMarks: number; feedback: string; strength: string; improve: string; modelAnswer: string };
 export type StudyStats = { streak: number; lastPracticeDay: string; bestPercent: number; completedRounds: number };
 const emptyStudyStats: StudyStats = { streak: 0, lastPracticeDay: "", bestPercent: 0, completedRounds: 0 };
