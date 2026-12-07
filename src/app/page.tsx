@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { getClientUsageId, useStudySession, type Difficulty, type Grade, type Question, type StudySet } from "./study-session";
 import { MascotMessage } from "./mascot";
 import { PwaRegister } from "./pwa-register";
-import { Button, Card, Chip, Dropzone, Icon } from "./ui";
+import { AnswerOption, Button, Card, Chip, Dropzone, Icon, ProgressDots } from "./ui";
 
 const levels: Difficulty[] = ["foundation", "standard", "challenge"];
 const levelNames: Record<Difficulty, string> = { foundation: "Foundation", standard: "Standard", challenge: "Challenge" };
@@ -391,16 +391,13 @@ export default function Home() {
               <ImageReadWarning studySet={studySet} onRetry={readImagesMoreCarefully} busy={loading !== "" || !fileReady} />
               <div className="dialog-progress-label"><span>QUESTION {index + 1} OF {studySet.questions.length}</span><span>UNTIMED <i>·</i> {answeredCount} ANSWERED</span></div>
               <div className="dialog-progress"><span style={{ width: `${((index + 1) / studySet.questions.length) * 100}%` }} /></div>
-              <nav className="question-progress-dots" aria-label="Question navigation">{studySet.questions.map((item, questionIndex) => {
-                const isAnswered = Boolean(answers[questionIndex]?.trim());
-                return <button key={questionIndex} type="button" className={`${questionIndex === index ? "current" : ""}${isAnswered ? " answered" : ""}`} onClick={() => moveTo(questionIndex)} disabled={loading !== "" || (!isAnswered && questionIndex !== index)} aria-current={questionIndex === index ? "step" : undefined} aria-label={`Question ${questionIndex + 1}${isAnswered ? ", answered" : ", not answered"}`} title={`Question ${questionIndex + 1}${isAnswered ? " · answered" : ""}`}>{questionIndex + 1}</button>;
-              })}</nav>
+              <ProgressDots total={studySet.questions.length} current={index} answered={studySet.questions.map((_, questionIndex) => questionIndex).filter((questionIndex) => Boolean(answers[questionIndex]?.trim()))} onSelect={(questionIndex) => moveTo(questionIndex)} canVisit={(questionIndex) => Boolean(answers[questionIndex]?.trim()) || questionIndex === index} />
               {question && <article className={`dialog-question enter-${direction}`} key={index}>
                 <div className="dialog-question-meta"><span>{typeNames[question.type]}</span><b>{question.marks} {question.marks === 1 ? "MARK" : "MARKS"}</b></div>
                 <h3>{question.question}</h3>
-                {question.choices?.length ? <div className="dialog-options" role="radiogroup" aria-label="Select your answer">{question.choices.map((choice, choiceIndex) => {
+                {question.choices?.length ? <div className="dialog-options" role="group" aria-label="Select your answer">{question.choices.map((choice, choiceIndex) => {
                   const letter = String.fromCharCode(65 + choiceIndex); const value = `${letter}. ${choice}`; const selected = answers[index] === value;
-                  return <button key={`${letter}-${choice}`} className={`dialog-option${selected ? " selected" : ""}`} type="button" role="radio" aria-checked={selected} onClick={() => updateAnswer(index, value)}><span className="dialog-option-radio">{selected && <i />}</span><span className="dialog-option-letter">{letter}</span><span>{choice}</span></button>;
+                  return <AnswerOption key={`${letter}-${choice}`} letter={letter} selected={selected} className={`dialog-option${selected ? " selected" : ""}`} onClick={() => updateAnswer(index, value)}>{choice}</AnswerOption>;
                 })}</div> : <><textarea className="dialog-answer" value={answers[index] ?? ""} onChange={(event) => updateAnswer(index, event.target.value)} rows={4} maxLength={4000} placeholder="Write your answer, or type ‘I don’t know’…" />{isExplicitUncertainty(answers[index] ?? "") && <p className="uncertainty-hint" role="status">No stress. I’ll explain this idea in your review and build the next practice round around it.</p>}</>}
                 {!question.choices?.length && answers[index]?.trim() && <p className="answer-live-pending" role="status">Answer saved. JAH will mark it when you submit.</p>}
               </article>}
