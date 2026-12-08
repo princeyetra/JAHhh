@@ -39,7 +39,7 @@ const gradeSetInputSchema = z.object({
   questions: z.array(z.object({
     question: questionSchema,
     studentAnswer: z.string().trim().min(1).max(4000),
-  })).min(3).max(15),
+  })).min(1).max(15),
 });
 const gradeSchema = z.object({
   grades: z.array(z.object({
@@ -48,7 +48,7 @@ const gradeSchema = z.object({
     strength: z.string().min(1),
     improve: z.string().min(1),
     modelAnswer: z.string().min(1),
-  })).min(3).max(15),
+  })).min(1).max(15),
 });
 const challengeSubmissionSchema = z.object({
   challengeToken: z.string().min(12).max(8_000),
@@ -342,7 +342,25 @@ export async function POST(request: Request) {
     const contentType = request.headers.get("content-type") || "";
     if (contentType.includes("multipart/form-data")) {
       const form = await request.formData();
-      return Response.json(await generate(form, request));
+      const stream = form.get("stream") === "ndjson";
+      form.delete("stream");
+      const studySet = await generate(form, request);
+      if (!stream) return Response.json(studySet);
+      const encoder = new TextEncoder();
+      const body = new ReadableStream<Uint8Array>({
+        async start(controller) {
+          const { questions, ...metadata } = studySet;
+          const send = (value: unknown) => controller.enqueue(encoder.encode(`${JSON.stringify(value)}\n`));
+          send({ type: "meta", studySet: { ...metadata, questions: [] }, total: questions.length });
+          for (let index = 0; index < questions.length; index += 1) {
+            send({ type: "question", index, question: questions[index] });
+            if (index === 0) await new Promise((resolve) => setTimeout(resolve, 0));
+          }
+          send({ type: "complete" });
+          controller.close();
+        },
+      });
+      return new Response(body, { headers: { "Content-Type": "application/x-ndjson; charset=utf-8", "Cache-Control": "no-store, no-transform" } });
     }
     const body: unknown = await request.json();
     if (body && typeof body === "object" && "challengeToken" in body) {

@@ -1,21 +1,31 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { getClientUsageId, useStudySession, type Difficulty, type Grade, type Question, type StudySet } from "./study-session";
 import { MascotMessage } from "./mascot";
 import { PwaRegister } from "./pwa-register";
-import { AnswerOption, Button, Card, Chip, Dropzone, Icon, Modal, ProgressDots, ScoreRing, Toast } from "./ui";
+import { AnswerOption, Button, Card, Chip, Dropzone, Icon, Mascot, Modal, ProgressDots, ScoreRing, Toast } from "./ui";
 
 const levels: Difficulty[] = ["foundation", "standard", "challenge"];
 const levelNames: Record<Difficulty, string> = { foundation: "Foundation", standard: "Standard", challenge: "Challenge" };
 const typeNames: Record<Question["type"], string> = { "multiple-choice": "MULTIPLE CHOICE", "short-answer": "SHORT ANSWER", "true-false": "TRUE OR FALSE", challenge: "CHALLENGE QUESTION" };
 const PENDING_BUILD_KEY = "jah-pending-build";
+const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
+function screenForPath(path: string) { if (path.startsWith("/quiz/")) return "quiz"; if (path === "/building") return "building"; if (path === "/results") return "results"; if (path === "/review") return "review"; if (path.startsWith("/challenge")) return "challenge"; return "home"; }
 function isExplicitUncertainty(answer: string) {
   const normalized = answer.trim().toLowerCase().replace(/[.!?]+$/, "").replace(/\s+/g, " ");
   return /^(?:no idea|i have no idea|i don't know|i do not know|i dont know|idk|not sure|i'm not sure|i am not sure|unsure|pass)(?: yet)?$/.test(normalized);
 }
 function localDateKey(date: Date) { return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`; }
 function pdfPageNumber(ref: string) { return ref.match(/^(?:PDF )?Page (\d+)(?:, diagram)?$/i)?.[1]; }
+function exactChoiceGrade(question: Question, selected: string): Grade {
+  const answerLetter = question.answer.trim().match(/^([A-D])(?:[.)]\s*|$)/i)?.[1]?.toUpperCase();
+  const selectedLetter = selected.trim().match(/^([A-D])(?:[.)]\s*|$)/i)?.[1]?.toUpperCase();
+  const normalize = (value: string) => value.replace(/^[A-D][.)]\s+/i, "").trim().toLocaleLowerCase().replace(/\s+/g, " ");
+  const answerChoice = question.choices?.find((choice) => normalize(choice) === normalize(question.answer));
+  const correct = answerLetter ? answerLetter === selectedLetter : answerChoice ? normalize(answerChoice) === normalize(selected) : normalize(question.answer) === normalize(selected);
+  return { score: correct ? question.marks : 0, maxMarks: question.marks, feedback: correct ? "That’s right." : "Not quite yet.", strength: correct ? "You selected the keyed answer." : "Use the explanation to revisit this idea.", improve: correct ? "Keep applying this concept." : `Review: ${question.answer}`, modelAnswer: question.answer };
+}
 
 function ImageReadWarning({ studySet, onRetry, busy }: { studySet: StudySet; onRetry: () => void; busy: boolean }) {
   if (!studySet.sourceNotice) return null;
@@ -113,12 +123,25 @@ function ExportSheet({ studySet, answers, onClose }: { studySet: StudySet; answe
       {([ ["questions", "Questions only"], ["inline", "Questions with answers"], ["key", "Questions first with an answer key at the end"] ] as const).map(([value, label]) => <label key={value} className={`export-choice${format === value ? " selected" : ""}`}><input type="radio" name="export-format" value={value} checked={format === value} onChange={() => setFormat(value)}/><span>{label}</span></label>)}
       </fieldset><label className="export-checkbox"><input type="checkbox" checked={includeAnswers} onChange={(event) => setIncludeAnswers(event.target.checked)}/><span>Include my answers</span></label><div className="export-preview"><strong>Preview</strong><p>{format === "questions" ? "Questions only" : format === "inline" ? "Questions with answers" : "Questions + answer key at end"}</p><small>{includeAnswers ? "Your submitted responses will appear with the questions." : "Your responses will not appear in the PDF."}</small><span>{studySet.questions.length} questions · {studySet.questions.reduce((sum, item) => sum + item.marks, 0)} marks</span></div></div>
     <footer className="export-sheet-actions"><Button variant="secondary" onClick={onClose}>Cancel</Button><Button onClick={download}><Icon name="download"/> Download / Print</Button></footer>
-    <div className="jah-print-document" aria-hidden="true"><h1>{studySet.title}</h1><p>{studySet.sourceName}</p>{studySet.questions.map((question, index) => <article key={index}><small>QUESTION {index + 1} · {question.marks} {question.marks === 1 ? "MARK" : "MARKS"}</small><h2>{question.question}</h2>{question.choices?.map((choice, choiceIndex) => <p key={choiceIndex}>{String.fromCharCode(65 + choiceIndex)}. {choice}</p>)}{includeAnswers && answers[index] && <p><b>Your answer:</b> {answers[index]}</p>}{format === "inline" && <p><b>Answer:</b> {question.answer}<br/><b>Explanation:</b> {question.explanation}</p>}</article>)}{format === "key" && <section className="print-answer-key"><h2>Answer key</h2>{studySet.questions.map((question, index) => <p key={index}><b>{index + 1}. {question.answer}</b> — {question.explanation}</p>)}</section>}</div>
+    <div className="jah-print-document" aria-hidden="true">
+      <header className="print-document-header"><span>JAH · STUDY SMARTER</span><span>{studySet.difficulty} practice · {studySet.questions.length} questions</span></header>
+      <h1>{studySet.title}</h1><p className="print-document-source">{studySet.sourceName}</p>
+      <div className="print-document-rule" />
+      {studySet.questions.map((question, index) => <article className="print-question" key={`${index}-${question.question}`}>
+        <div className="print-question-meta"><span>QUESTION {index + 1}</span><span>{question.marks} {question.marks === 1 ? "MARK" : "MARKS"}</span></div>
+        <h2>{question.question}</h2>
+        {question.choices?.length ? <ol className="print-choices" type="A">{question.choices.map((choice, choiceIndex) => <li key={choiceIndex}>{choice}</li>)}</ol> : null}
+        {includeAnswers && answers[index] && <p className="print-student-answer"><b>Your answer</b><br/>{answers[index]}</p>}
+        {format === "inline" && <div className="print-model-answer"><p><b>Answer</b><br/>{question.answer}</p><p><b>Explanation</b><br/>{question.explanation}</p></div>}
+      </article>)}
+      {format === "key" && <section className="print-answer-key"><h2>Answer key and explanations</h2>{studySet.questions.map((question, index) => <article key={index}><h3>Question {index + 1}</h3><p><b>Answer:</b> {question.answer}</p><p><b>Explanation:</b> {question.explanation}</p></article>)}</section>}
+      <footer className="print-document-footer"><span>JAH · Your personal study coach</span><span>{studySet.questions.length} questions · {studySet.questions.reduce((sum, question) => sum + question.marks, 0)} marks</span></footer>
+    </div>
   </Modal>;
 }
 
 export default function Home() {
-  const { file, setFile, sourceText, setSourceText, studySet, setStudySet, answers, setAnswers, index, setIndex, grades, setGrades, difficulty, setDifficulty, count, setCount, modalOpen, setModalOpen, resultVariant, setResultVariant, studyStats, setStudyStats, pdfUrl, fileReady } = useStudySession();
+  const { file, setFile, sourceText, setSourceText, studySet, setStudySet, answers, setAnswers, index, setIndex, grades, setGrades, difficulty, setDifficulty, count, setCount, modalOpen, setModalOpen, resultVariant, setResultVariant, studyStats, setStudyStats, pdfUrl, fileReady, restoreNotice, setRestoreNotice } = useStudySession();
   const [loading, setLoading] = useState<"generate" | "submit" | "challenge" | "">("");
   const [error, setError] = useState("");
   const [challengeLink, setChallengeLink] = useState("");
@@ -130,10 +153,82 @@ export default function Home() {
   const [exportOpen, setExportOpen] = useState(false);
   const [practiceMode, setPracticeMode] = useState<"notes" | "past-paper">("notes");
   const [interruptedBuild, setInterruptedBuild] = useState(false);
+  const [routePath, setRoutePath] = useState("/");
+  const [buildingRest, setBuildingRest] = useState(false);
+  const routePathRef = useRef("/");
+  const lastScreenRef = useRef("home");
+  const screenStartedAt = useRef(0);
+  const generationStartedAt = useRef(0);
   const activeInputMode = inputMode ?? (sourceText.trim() && !file ? "paste" : "upload");
   const [direction, setDirection] = useState<"next" | "previous">("next");
   const fileInput = useRef<HTMLInputElement>(null);
   const copyToastTimer = useRef<number | null>(null);
+
+  const sendAnonymousEvent = useCallback((type: "screen_exit" | "first_question", screen: string, elapsedMs: number) => {
+    try { void fetch("/api/events", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ type, screen, elapsedMs: Math.max(0, Math.round(elapsedMs)) }), keepalive: true }).catch(() => undefined); } catch { /* Analytics never blocks study. */ }
+  }, []);
+
+  const navigateTo = useCallback((path: string, replace = false) => {
+    if (typeof window === "undefined") return;
+    const nextScreen = screenForPath(path);
+    if (lastScreenRef.current !== nextScreen && screenStartedAt.current) sendAnonymousEvent("screen_exit", lastScreenRef.current, performance.now() - screenStartedAt.current);
+    lastScreenRef.current = nextScreen;
+    screenStartedAt.current = performance.now();
+    if (replace) window.history.replaceState({}, "", path); else if (window.location.pathname !== path) window.history.pushState({}, "", path);
+    routePathRef.current = path;
+    setRoutePath(path);
+  }, [sendAnonymousEvent]);
+
+  useEffect(() => {
+    const initialPath = window.location.pathname;
+    routePathRef.current = initialPath;
+    const initialRouteTimer = window.setTimeout(() => setRoutePath(initialPath), 0);
+    const handlePopState = () => {
+      const nextPath = window.location.pathname;
+      const previousPath = routePathRef.current;
+      if (screenForPath(previousPath) === "quiz" && screenForPath(nextPath) !== "quiz" && !window.confirm("Leave? Your progress is saved.")) {
+        window.history.pushState({}, "", previousPath);
+        return;
+      }
+      const nextScreen = screenForPath(nextPath);
+      if (lastScreenRef.current !== nextScreen && screenStartedAt.current) sendAnonymousEvent("screen_exit", lastScreenRef.current, performance.now() - screenStartedAt.current);
+      lastScreenRef.current = nextScreen; screenStartedAt.current = performance.now();
+      setRoutePath(nextPath);
+      routePathRef.current = nextPath;
+    };
+    window.addEventListener("popstate", handlePopState);
+    return () => { window.clearTimeout(initialRouteTimer); window.removeEventListener("popstate", handlePopState); };
+  }, [sendAnonymousEvent]);
+
+  useEffect(() => {
+    if (!restoreNotice) return;
+    const timer = window.setTimeout(() => {
+      setError(restoreNotice);
+      setRestoreNotice("");
+      navigateTo("/");
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [restoreNotice, setRestoreNotice, navigateTo]);
+
+  useEffect(() => {
+    if (routePath === "/") {
+      void fetch("/health", { cache: "no-store" }).catch(() => undefined);
+    }
+  }, [routePath]);
+
+  useEffect(() => {
+    if (!studySet) return;
+    const screen = screenForPath(routePath);
+    const nextScreenStart = performance.now();
+    if (!screenStartedAt.current) screenStartedAt.current = nextScreenStart;
+    lastScreenRef.current = screen;
+    if (screen === "quiz") {
+      const parsedIndex = Number(routePath.split("/").pop()) - 1;
+      if (Number.isInteger(parsedIndex) && parsedIndex >= 0 && parsedIndex < studySet.questions.length) setIndex(parsedIndex);
+      setModalOpen(true);
+    } else if (screen === "results" || screen === "review") setModalOpen(true);
+    else setModalOpen(false);
+  }, [routePath, studySet, setIndex, setModalOpen]);
 
   useEffect(() => {
     if (!modalOpen) return;
@@ -141,6 +236,33 @@ export default function Home() {
     document.body.style.overflow = "hidden";
     return () => { document.body.style.overflow = oldOverflow; };
   }, [modalOpen]);
+
+  useEffect(() => {
+    if (!modalOpen || !studySet || grades || screenForPath(routePath) !== "quiz") return;
+    const handleKey = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target?.matches("input, textarea, select, button, [contenteditable=true]")) return;
+      if (event.key === "ArrowLeft" && index > 0) { event.preventDefault(); moveTo(index - 1); }
+      else if (event.key === "ArrowRight" && index < studySet.questions.length - 1) { event.preventDefault(); moveTo(index + 1); }
+      else if (/^[a-d]$/i.test(event.key) && question?.choices?.length) {
+        const choiceIndex = event.key.toUpperCase().charCodeAt(0) - 65;
+        if (choiceIndex < question.choices.length) { event.preventDefault(); updateAnswer(index, `${event.key.toUpperCase()}. ${question.choices[choiceIndex]}`); }
+      } else if (event.key === "Enter" && !event.shiftKey) {
+        event.preventDefault();
+        if (lastQuestion) void submitAnswers(); else if (index < studySet.questions.length - 1) moveTo(index + 1);
+      }
+    };
+    window.addEventListener("keydown", handleKey);
+    return () => window.removeEventListener("keydown", handleKey);
+  });
+
+  useEffect(() => {
+    const onPageHide = () => {
+      if (screenStartedAt.current) sendAnonymousEvent("screen_exit", lastScreenRef.current, performance.now() - screenStartedAt.current);
+    };
+    window.addEventListener("pagehide", onPageHide);
+    return () => window.removeEventListener("pagehide", onPageHide);
+  }, [sendAnonymousEvent]);
 
   useEffect(() => {
     if (!fileReady) return;
@@ -183,7 +305,9 @@ export default function Home() {
   function chooseFile(next?: File) {
     if (!next) return;
     const extension = next.name.toLowerCase().split(".").pop();
-    if (!extension || !["pdf", "docx", "pptx", "txt", "md"].includes(extension)) { setError("Choose a PDF, Word (.docx), PowerPoint (.pptx), .txt, or .md file."); return; }
+    const acceptedMime: Record<string, string[]> = { pdf: ["application/pdf", ""], docx: ["application/vnd.openxmlformats-officedocument.wordprocessingml.document", "application/zip", "application/octet-stream", ""], pptx: ["application/vnd.openxmlformats-officedocument.presentationml.presentation", "application/zip", "application/octet-stream", ""], txt: ["text/plain", "application/octet-stream", ""], md: ["text/markdown", "text/plain", "application/octet-stream", ""] };
+    if (!extension || !acceptedMime[extension] || !acceptedMime[extension].includes(next.type)) { setError("That file type isn’t supported. Choose a PDF, .docx, .pptx, .txt, or .md file."); return; }
+    if (next.size > MAX_UPLOAD_BYTES) { setError("That file is over 20 MB. Choose a smaller file to continue."); return; }
     setFile(next); setSourceText(""); setStudySet(null); setGrades(null); setAnswers({}); setError(""); setModalOpen(false);
   }
 
@@ -207,21 +331,61 @@ export default function Home() {
     }
     try { window.localStorage.setItem(PENDING_BUILD_KEY, JSON.stringify({ mode: studySet?.mode ?? practiceMode, difficulty: nextDifficulty, count: nextCount })); } catch { /* The build can continue without a recovery checkpoint. */ }
     setInterruptedBuild(false);
-    setError(""); setProcessingStep(0); setLoading("generate");
+    setError(""); setProcessingStep(0); setLoading("generate"); setBuildingRest(false); generationStartedAt.current = performance.now();
+    navigateTo("/building");
     const form = new FormData();
     if (activeInputMode === "upload" && file) form.set("file", file); else form.set("text", sourceText);
     form.set("difficulty", nextDifficulty); form.set("count", String(nextCount));
     form.set("mode", studySet?.mode ?? practiceMode);
     if (followUp?.length) form.set("followUp", JSON.stringify(followUp));
     if (visionPages?.length) form.set("visionPages", JSON.stringify(visionPages));
+    form.set("stream", "ndjson");
+    let streamStarted = false;
+    let streamExpected = 0;
+    let streamComplete = false;
+    const receivedQuestionIndexes = new Set<number>();
     try {
       const response = await fetch("/api/study", { method: "POST", headers: { "x-jah-client-id": getClientUsageId() }, body: form });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || "Could not make a study set.");
+      if (!response.ok) { const data = await response.json(); throw new Error(data.error || "Could not make a study set."); }
+      if (!response.body) throw new Error("Your browser could not open the study stream. Please try again.");
       window.localStorage.removeItem(PENDING_BUILD_KEY);
-      setStudySet(data); setDifficulty(nextDifficulty); setCount(nextCount); setIndex(0); setAnswers({}); setGrades(null); setChallengeLink(""); setChallengeNotice(""); setError(""); setDirection("next"); setModalOpen(true);
-    } catch (cause) { window.localStorage.removeItem(PENDING_BUILD_KEY); setInterruptedBuild(false); setError(cause instanceof Error ? cause.message : "Could not make a study set."); }
-    finally { setLoading(""); }
+      setDifficulty(nextDifficulty); if (!followUp && !visionPages && [5, 10, 15].includes(nextCount)) setCount(nextCount); setIndex(0); setAnswers({}); setGrades(null); setChallengeLink(""); setChallengeNotice(""); setError(""); setDirection("next");
+      const reader = response.body.getReader(); const decoder = new TextDecoder(); let buffer = ""; let first = true;
+      while (true) {
+        const { value, done } = await reader.read(); buffer += value ? decoder.decode(value, { stream: !done }) : done ? decoder.decode() : "";
+        const lines = buffer.split("\n"); buffer = lines.pop() ?? "";
+        if (done && buffer.trim()) { lines.push(buffer); buffer = ""; }
+        for (const line of lines) {
+          if (!line.trim()) continue;
+          const event = JSON.parse(line) as { type: string; studySet?: StudySet; question?: Question; index?: number; total?: number };
+          if (event.type === "meta" && event.studySet) { streamStarted = true; streamExpected = event.total ?? 0; receivedQuestionIndexes.clear(); setStudySet({ ...event.studySet, questions: [], expectedQuestionCount: streamExpected, generationComplete: false }); setModalOpen(true); setBuildingRest(true); }
+          if (event.type === "question" && event.question) {
+            const questionIndex = Number.isInteger(event.index) ? event.index! : receivedQuestionIndexes.size;
+            if (questionIndex < 0 || questionIndex >= streamExpected || receivedQuestionIndexes.has(questionIndex)) throw new Error("JAH received a duplicated or out-of-order question. Your course material is still here; build a fresh set before exporting.");
+            receivedQuestionIndexes.add(questionIndex);
+            setStudySet((current) => current ? { ...current, questions: [...current.questions, event.question!] } : current);
+            if (first) { first = false; navigateTo("/quiz/1"); sendAnonymousEvent("first_question", "quiz", performance.now() - generationStartedAt.current); }
+          }
+          if (event.type === "complete") {
+            if (streamExpected > 0 && receivedQuestionIndexes.size === streamExpected) {
+              streamComplete = true;
+              setStudySet((current) => current ? { ...current, generationComplete: true } : current);
+            }
+            setBuildingRest(false);
+          }
+        }
+        if (done) break;
+      }
+      if (!streamComplete || !streamExpected || receivedQuestionIndexes.size !== streamExpected) {
+        throw new Error("JAH received only part of the question set. Your course material is still here; build a fresh set before exporting.");
+      }
+    } catch (cause) {
+      window.localStorage.removeItem(PENDING_BUILD_KEY);
+      setInterruptedBuild(false);
+      if (streamStarted) { setStudySet(null); setModalOpen(false); setGrades(null); setAnswers({}); navigateTo("/"); }
+      setError(cause instanceof Error ? cause.message : "Could not make a study set.");
+    }
+    finally { setBuildingRest(false); setLoading(""); }
   }
 
   function readImagesMoreCarefully() {
@@ -232,18 +396,21 @@ export default function Home() {
   async function submitAnswers() {
     if (!studySet || !allAnswered) return;
     setLoading("submit"); setError("");
-    const questions = studySet.questions.map((question, questionIndex) => ({ question, studentAnswer: answers[questionIndex] }));
     try {
-      const response = await fetch("/api/study", { method: "POST", headers: { "Content-Type": "application/json", "x-jah-client-id": getClientUsageId() }, body: JSON.stringify({ questions }) });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || "Could not mark your answers.");
-      const nextGrades = data.grades as Grade[];
+      const nextGrades: Grade[] = studySet.questions.map((item, questionIndex) => item.choices?.length ? exactChoiceGrade(item, answers[questionIndex] ?? "") : { score: 0, maxMarks: item.marks, feedback: "", strength: "", improve: "", modelAnswer: "" });
+      const manual = studySet.questions.map((question, questionIndex) => ({ question, studentAnswer: answers[questionIndex] ?? "", originalIndex: questionIndex })).filter(({ question }) => !question.choices?.length);
+      if (manual.length) {
+        const response = await fetch("/api/study", { method: "POST", headers: { "Content-Type": "application/json", "x-jah-client-id": getClientUsageId() }, body: JSON.stringify({ questions: manual.map(({ question, studentAnswer }) => ({ question, studentAnswer })) }) });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || "Could not mark your answers.");
+        (data.grades as Grade[]).forEach((grade, gradeIndex) => { nextGrades[manual[gradeIndex].originalIndex] = grade; });
+      }
       const today = localDateKey(new Date());
       const yesterdayDate = new Date(); yesterdayDate.setDate(yesterdayDate.getDate() - 1);
       const yesterday = localDateKey(yesterdayDate);
       const percent = Math.round(nextGrades.reduce((sum, grade) => sum + grade.score, 0) / Math.max(1, nextGrades.reduce((sum, grade) => sum + grade.maxMarks, 0)) * 100);
       setStudyStats((current) => ({ streak: current.lastPracticeDay === today ? current.streak : current.lastPracticeDay === yesterday ? current.streak + 1 : 1, lastPracticeDay: today, bestPercent: Math.max(current.bestPercent, percent), completedRounds: current.completedRounds + 1 }));
-      setGrades(nextGrades); setResultVariant((current) => current + 1); setChallengeLink(""); setChallengeNotice("");
+      setGrades(nextGrades); setResultVariant((current) => current + 1); setChallengeLink(""); setChallengeNotice(""); navigateTo("/results");
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Could not mark your answers."); }
     finally { setLoading(""); }
   }
@@ -291,15 +458,19 @@ export default function Home() {
     }
   }
 
-  function moveTo(next: number) { setDirection(next > index ? "next" : "previous"); setIndex(next); setError(""); }
+  function moveTo(next: number) { if (next < 0 || !studySet || next >= studySet.questions.length) return; setDirection(next > index ? "next" : "previous"); setIndex(next); setError(""); navigateTo(`/quiz/${next + 1}`); }
+  function closeStudyScreen() {
+    if (screenForPath(routePath) === "quiz" && !window.confirm("Leave? Your progress is saved.")) return;
+    setModalOpen(false); navigateTo("/");
+  }
   function updateAnswer(questionIndex: number, value: string) {
     setAnswers((current) => ({ ...current, [questionIndex]: value }));
     setError("");
   }
 
   const question = studySet?.questions[index];
-  const lastQuestion = Boolean(studySet && index === studySet.questions.length - 1);
-  const allAnswered = Boolean(studySet && studySet.questions.every((_, questionIndex) => Boolean(answers[questionIndex]?.trim())));
+  const lastQuestion = Boolean(studySet && !buildingRest && index === studySet.questions.length - 1);
+  const allAnswered = Boolean(studySet && !buildingRest && studySet.questions.every((_, questionIndex) => Boolean(answers[questionIndex]?.trim())));
   const answeredCount = studySet?.questions.filter((_, questionIndex) => Boolean(answers[questionIndex]?.trim())).length ?? 0;
   const totalScore = grades?.reduce((sum, grade) => sum + grade.score, 0) ?? 0;
   const totalMarks = grades?.reduce((sum, grade) => sum + grade.maxMarks, 0) ?? 0;
@@ -338,7 +509,7 @@ export default function Home() {
     <main className="jah-shell">
       <header className="topbar">
         <a className="brand" href="#top" aria-label="JAH home"><span className="brand-mark">J</span><span>JAH</span></a>
-        <div className="topbar-right"><span className="status-dot" /> YOUR PERSONAL STUDY COACH<PwaRegister /></div>
+        <div className="topbar-right"><span className="status-dot" /> <span className="desktop-status">Free for Ghanaian university students · No signup</span><span className="mobile-status">Free · No signup</span><PwaRegister /></div>
       </header>
 
       {studySet ? <section className="session-card" id="top">
@@ -348,17 +519,15 @@ export default function Home() {
         {studyStats.completedRounds > 0 && <p className="session-stats"><strong>{studyStats.streak} day streak</strong><span>Best round {studyStats.bestPercent}%</span><span>{studyStats.completedRounds} rounds practiced on this device</span></p>}
         <ImageReadWarning studySet={studySet} onRetry={readImagesMoreCarefully} busy={loading !== "" || !fileReady} />
         {grades && <p className="session-score">Last round: <strong>{totalScore} / {totalMarks} marks</strong></p>}
-        <div className="session-actions"><button className="submit-button" onClick={() => { setError(""); setModalOpen(true); }}>{studySet.mode === "past-paper" ? "Open answer guide" : grades ? "Review your results" : "Continue practice"} <span>↗</span></button><button className="secondary-button" onClick={() => { setStudySet(null); clearFile(); setGrades(null); setAnswers({}); setError(""); }}>Create another set</button></div>
+        <div className="session-actions"><button className="submit-button" onClick={() => { setError(""); setModalOpen(true); navigateTo(studySet.mode === "past-paper" ? "/review" : grades ? "/results" : `/quiz/${index + 1}`); }}>{studySet.mode === "past-paper" ? "Open answer guide" : grades ? "Review your results" : "Continue your quiz"} <span>↗</span></button><button className="secondary-button" onClick={() => { setStudySet(null); clearFile(); setGrades(null); setAnswers({}); setError(""); navigateTo("/"); }}>Create another set</button></div>
       </section> : <>
         <div className="landing-grid">
         <section className="hero" id="top">
           <div className="eyebrow"><span className="sparkle">✳</span> READY TO SPARK?</div>
-          <h1>Make your notes<br />work <em>harder.</em></h1>
-          <p className="intro">Bring your course material. JAH turns it into exam-style practice, clear feedback, and a smarter next round.</p>
-          <MascotMessage reaction="reading" className="hero-mascot" override={{ headline: "Ready when you are.", subtext: "Your notes become practice you can learn from." }} />
+          <div className="hero-heading-row"><div className="hero-mascot-frame"><Mascot pose="reading" loading="eager" alt="JAH, a cheerful yellow spiral notepad mascot reading a textbook"/><span className="hero-mascot-spark">✦</span></div><h1>Make your notes work harder.</h1></div>
+          <p className="intro">Turn your notes into practice. Build on what you miss.</p>
         </section>
         <Card className="workbench" aria-label="Create a study session">
-          <div className="section-label"><span>01</span> {practiceMode === "past-paper" ? "ADD A PAST QUESTION PAPER" : "ADD YOUR COURSE MATERIAL"}</div>
           <div className="material-mode" role="group" aria-label="Choose study mode">
             <Chip type="button" selected={practiceMode === "notes"} onClick={() => setPracticeMode("notes")}>Study notes</Chip>
             <Chip type="button" selected={practiceMode === "past-paper"} onClick={() => setPracticeMode("past-paper")}>Past questions</Chip>
@@ -370,45 +539,46 @@ export default function Home() {
           </div>
           <input ref={fileInput} className="visually-hidden" type="file" accept="application/pdf,.pdf,.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document,.pptx,application/vnd.openxmlformats-officedocument.presentationml.presentation,.txt,text/plain,.md,text/markdown" onChange={(event) => chooseFile(event.target.files?.[0])} />
           {activeInputMode === "upload" ? <Dropzone hasFile={Boolean(file)} onClick={() => fileInput.current?.click()} onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); chooseFile(event.dataTransfer.files[0]); }}>
-            <span className="file-icon"><Icon name={file ? "check" : "upload"} size={24}/></span><span className="drop-copy"><strong>{file ? file.name : "Drop your course material here"}</strong><small>{file ? `${(file.size / 1024 / 1024).toFixed(2)} MB · Ready to study` : "PDF, Word (.docx), PowerPoint (.pptx), .txt, or .md · up to 20 MB"}</small></span>
+            <span className="file-icon"><Icon name={file ? "check" : "upload"} size={24}/></span><span className="drop-copy"><strong>{file ? file.name : "Drop your course material here"}</strong><small>{file ? `${(file.size / 1024 / 1024).toFixed(2)} MB · Ready to study` : "PDF, DOCX, PPTX, TXT or MD · max 20 MB"}</small></span>
             {file && <span className="remove-file" onClick={(event) => { event.stopPropagation(); clearFile(); setError(""); }}>Remove</span>}
           </Dropzone> : <label className="paste-notes"><span>Paste or type your course notes</span><textarea value={sourceText} onChange={(event) => setSourceText(event.target.value)} maxLength={500000} rows={7} placeholder="Copy notes from Word, Google Docs, or your course site and paste them here…" /><small>{sourceText.length.toLocaleString()} characters · Your notes are capped before being sent to AI</small></label>}
-          <p className="material-note">JAH reads printed English text in images. If needed, page images may be sent to the configured AI provider for reading. Images are processed temporarily and not stored.</p>
-          <div className={`options-grid${practiceMode === "past-paper" ? " options-single" : ""}`}>
-            <label className="option-field">{practiceMode === "past-paper" ? "QUESTIONS TO ANSWER" : "QUESTION COUNT"}<select value={count} onChange={(event) => setCount(Number(event.target.value))}>{[3, 5, 8, 10, 15].map((value) => <option key={value} value={value}>{value} questions</option>)}</select></label>
-            {practiceMode !== "past-paper" && <label className="option-field">DIFFICULTY<select value={difficulty} onChange={(event) => setDifficulty(event.target.value as Difficulty)}>{levels.map((value) => <option key={value} value={value}>{levelNames[value]}</option>)}</select></label>}
+          <p className="material-note"><span className="desktop-privacy">JAH reads printed English in images. Page images may be sent temporarily to our AI provider for OCR; images aren’t stored.</span><span className="mobile-privacy">Notes aren’t saved. Images sent for OCR aren’t stored.</span></p>
+          <div className="stitch-settings">
+            <div className="stitch-setting"><span className="stitch-setting-label">{practiceMode === "past-paper" ? "QUESTIONS TO ANSWER" : "QUESTIONS"}</span><div className="stitch-choice-row" role="group" aria-label="Question count">{[5, 10, 15].map((value) => <Chip key={value} type="button" selected={count === value} className="stitch-choice" onClick={() => setCount(value)}>{value}</Chip>)}</div></div>
+            {practiceMode !== "past-paper" && <div className="stitch-setting"><span className="stitch-setting-label">DIFFICULTY</span><div className="stitch-choice-row" role="group" aria-label="Difficulty">{levels.map((value) => <Chip key={value} type="button" selected={difficulty === value} className="stitch-choice" onClick={() => setDifficulty(value)}>{value === "challenge" ? "Exam-ready" : levelNames[value]}</Chip>)}</div></div>}
           </div>
-          <div className="form-footer"><span>{practiceMode === "past-paper" ? "Structured answers · Clear working · Source references" : "Mixed exam questions · Instant AI marking · Notes processed for this set, not saved by JAH"}</span><Button className="submit-button" type="button" onClick={() => generateSet()} disabled={loading !== "" || !fileReady}>{loading === "generate" ? <><span className="spinner" /> {practiceMode === "past-paper" ? "Preparing answers" : "Reading your material"}</> : <>{interruptedBuild ? "Resume" : practiceMode === "past-paper" ? "Build answer guide" : "Build my study set"} <span>↗</span></>}</Button></div>
+          <div className="form-footer"><span>{practiceMode === "past-paper" ? "Structured answers · Clear working · Source references" : "Mixed exam questions · Notes processed for this set, not saved by JAH"}</span><Button className="submit-button" type="button" onClick={() => generateSet()} disabled={loading !== "" || !fileReady}>{loading === "generate" ? <><span className="spinner" /> {practiceMode === "past-paper" ? "Preparing answers" : "Reading your material"}</> : <>{interruptedBuild ? "Resume" : practiceMode === "past-paper" ? "Build answer guide" : "Build my study set"} <span>↗</span></>}</Button></div>
           {loading === "generate" && <MascotMessage reaction="processing" variantIndex={processingStep} className="mascot-processing" />}
           {error && <p className="error" role="alert">{error}</p>}
         </Card>
         </div>
-        <section className="how-it-works"><div className="how-title">A better way through your notes</div><div className="steps"><div><span>01</span><p><b>Build</b> a question set from your course material.</p></div><div><span>02</span><p><b>Practice</b> one focused question at a time.</p></div><div><span>03</span><p><b>Review</b> explanations, then take another round.</p></div></div></section>
+        <section className="how-it-works"><div className="how-title">Learn it. Test it. Own it.</div><div className="steps"><div><span>01</span><p><b>Upload</b> lecture notes or past questions.</p></div><div><span>02</span><p><b>Practise</b> one focused question at a time.</p></div><div><span>03</span><p><b>Review</b> clear feedback and strengthen weak topics.</p></div></div></section>
       </>}
       {error && studySet && <p className="error" role="alert">{error}</p>}
-      <footer><span>JAH · YOUR PERSONAL STUDY COACH</span><span>Practice built from your own course material.</span></footer>
+      <footer><span>JAH · STUDY COMPANION</span><span>Built for late-night revision across UG, KNUST, UCC, and beyond.</span></footer>
 
-      {studySet && modalOpen && <div className="study-dialog-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget && !loading) setModalOpen(false); }}>
-        <section className="study-dialog" role="dialog" aria-modal="true" aria-labelledby="study-dialog-title">
+      {studySet && modalOpen && <div className="study-dialog-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget && !loading) closeStudyScreen(); }}>
+        <section className={`study-dialog ${studySet.mode === "past-paper" ? "is-answer-guide" : grades ? "is-results-screen" : "is-quiz-screen"}`} role="dialog" aria-modal="true" aria-labelledby="study-dialog-title">
           <header className="dialog-art-header">
             <div className="dialog-brand"><span className="brand-mark">J</span><span><b>{studySet.mode === "past-paper" ? "Answer guide" : "Study round"}</b><small>{studySet.mode === "past-paper" ? "Past questions" : `${levelNames[studySet.difficulty]} practice`}</small></span></div>
-            <button className="dialog-close" aria-label="Close quiz" onClick={() => !loading && setModalOpen(false)}>×</button>
+            <div className="dialog-screen-meta">{studySet.mode === "past-paper" ? "Past paper answer guide" : grades ? "Round complete" : `Question ${index + 1} of ${studySet.questions.length}`}<span>{grades ? "Results" : studySet.mode === "past-paper" ? "Structured answers" : "Untimed"}</span></div>
+            <button className="dialog-close" aria-label="Close quiz" onClick={() => !loading && closeStudyScreen()}>×</button>
             <svg className="study-art" viewBox="0 0 180 112" role="img" aria-label="A book and pencil"><ellipse cx="90" cy="101" rx="53" ry="6" fill="#d8eae3"/><path d="M37 78c16-7 33-7 52 0v19c-19-7-36-7-52 0V78Z" fill="#fff" stroke="#81a99a" strokeWidth="2"/><path d="M89 78c17-7 34-7 53 0v19c-19-7-36-7-53 0V78Z" fill="#f8fffb" stroke="#81a99a" strokeWidth="2"/><path d="M89 79v20M49 84c11-3 21-2 31 2M101 86c11-4 21-4 31-1" fill="none" stroke="#a6c5b8" strokeWidth="2" strokeLinecap="round"/><path d="m119 30 9 4-30 39-9 5 2-10 28-38Z" fill="#e88770" stroke="#ca6f5a" strokeWidth="2"/><path d="m90 78 2-10 7 5-9 5Z" fill="#f0c58a"/><path d="M56 53c3-13 12-21 25-21" fill="none" stroke="#d6a95f" strokeWidth="2" strokeDasharray="3 5" strokeLinecap="round"/><path d="m48 46 5 3-5 3-3-5 3-1Zm89-19 4 2-4 3-3-4 3-1Z" fill="#d6a95f"/></svg>
           </header>
           {studySet.mode === "past-paper" ? <>
             <PastPaperAnswerGuide questions={studySet.questions} pdfUrl={pdfUrl} />
             <ImageReadWarning studySet={studySet} onRetry={readImagesMoreCarefully} busy={loading !== "" || !fileReady} />
-            <footer className="dialog-actions answer-guide-actions"><button className="dialog-secondary" onClick={() => setModalOpen(false)}>Close answer guide</button></footer>
+            <footer className="dialog-actions answer-guide-actions"><button className="dialog-secondary" onClick={closeStudyScreen}>Close answer guide</button></footer>
           </> : !grades ? <>
             <div className="study-dialog-body">
-              <div className="dialog-kicker">{levelNames[studySet.difficulty].toUpperCase()} PRACTICE <span>·</span> {studySet.questions.length} QUESTIONS</div>
+              <div className="dialog-kicker">{levelNames[studySet.difficulty].toUpperCase()} PRACTICE <span>·</span> {buildingRest ? "BUILDING THE REST" : `${studySet.questions.length} QUESTIONS`}</div>
               <h2 id="study-dialog-title">{studySet.title}</h2><p className="dialog-subtitle">{studySet.sourceName}</p>
               <ImageReadWarning studySet={studySet} onRetry={readImagesMoreCarefully} busy={loading !== "" || !fileReady} />
               <div className="dialog-progress-label"><span>QUESTION {index + 1} OF {studySet.questions.length}</span><span>UNTIMED <i>·</i> {answeredCount} ANSWERED</span></div>
               <div className="dialog-progress"><span style={{ width: `${((index + 1) / studySet.questions.length) * 100}%` }} /></div>
-              <ProgressDots total={studySet.questions.length} current={index} answered={studySet.questions.map((_, questionIndex) => questionIndex).filter((questionIndex) => Boolean(answers[questionIndex]?.trim()))} onSelect={(questionIndex) => moveTo(questionIndex)} canVisit={(questionIndex) => Boolean(answers[questionIndex]?.trim()) || questionIndex === index} />
               {question && <article className={`dialog-question enter-${direction}`} key={index}>
                 <div className="dialog-question-meta"><span>{typeNames[question.type]}</span><b>{question.marks} {question.marks === 1 ? "MARK" : "MARKS"}</b></div>
+                <span className="dialog-topic">{question.topic}</span>
                 <h3>{question.question}</h3>
                 {question.choices?.length ? <div className="dialog-options" role="group" aria-label="Select your answer">{question.choices.map((choice, choiceIndex) => {
                   const letter = String.fromCharCode(65 + choiceIndex); const value = `${letter}. ${choice}`; const selected = answers[index] === value;
@@ -416,14 +586,16 @@ export default function Home() {
                 })}</div> : <><textarea className="dialog-answer" value={answers[index] ?? ""} onChange={(event) => updateAnswer(index, event.target.value)} rows={4} maxLength={4000} placeholder="Write your answer, or type ‘I don’t know’…" />{isExplicitUncertainty(answers[index] ?? "") && <p className="uncertainty-hint" role="status">No stress. I’ll explain this idea in your review and build the next practice round around it.</p>}</>}
                 {!question.choices?.length && answers[index]?.trim() && <p className="answer-live-pending" role="status">Answer saved. JAH will mark it when you submit.</p>}
               </article>}
+              <ProgressDots total={studySet.questions.length} current={index} answered={studySet.questions.map((_, questionIndex) => questionIndex).filter((questionIndex) => Boolean(answers[questionIndex]?.trim()))} onSelect={(questionIndex) => moveTo(questionIndex)} canVisit={(questionIndex) => Boolean(answers[questionIndex]?.trim()) || questionIndex === index} />
+              {buildingRest && <p className="answer-live-pending" role="status"><span className="spinner" /> Building the rest of your questions…</p>}
               {error && <p className="dialog-error" role="alert">{error}</p>}
             </div>
-            <footer className="dialog-actions"><button className="dialog-secondary" onClick={() => moveTo(index - 1)} disabled={index === 0 || loading !== ""}>← Previous</button><button className="dialog-secondary" onClick={() => moveTo(index + 1)} disabled={lastQuestion || loading !== ""}>Next →</button><button className="dialog-primary" onClick={submitAnswers} disabled={!lastQuestion || !allAnswered || loading !== ""}>{loading === "submit" ? <><span className="spinner" /> Checking</> : <>Submit answers <span>✓</span></>}</button></footer>
+            <footer className="dialog-actions"><button className="dialog-secondary" onClick={() => moveTo(index - 1)} disabled={index === 0 || loading === "submit"}>← Previous</button><button className="dialog-secondary" onClick={() => moveTo(index + 1)} disabled={lastQuestion || loading === "submit"}>Next →</button><button className="dialog-primary" onClick={submitAnswers} disabled={!lastQuestion || !allAnswered || loading !== ""}>{loading === "submit" ? <><span className="spinner" /> Checking</> : <>Submit answers <span>✓</span></>}</button></footer>
             {lastQuestion && !allAnswered && <p className="dialog-submit-hint">Answer every question to submit your set.</p>}
           </> : <>
-            <div className="study-dialog-body results-dialog-body"><div className="results-title-row"><div><div className="dialog-kicker">ROUND COMPLETE</div><h2 id="study-dialog-title">You put in the work.</h2><p className="dialog-subtitle">Your score: <strong>{totalScore} / {totalMarks}</strong> marks</p></div><div className="results-side"><ScoreRing score={totalScore} max={totalMarks}/><MascotMessage reaction={resultMascotReaction} variantIndex={resultVariant} variables={{ score: `${totalScore}/${totalMarks}`, n: `${scorePercent}%` }} className="results-mascot" /></div></div><ImageReadWarning studySet={studySet} onRetry={readImagesMoreCarefully} busy={loading !== "" || !fileReady} /><section className="follow-up-prompt"><b>{missedQuestions.length ? "Want a few more questions on the topics you missed?" : "Feeling ready? Want a harder set to stretch your knowledge?"}</b><span>{missedQuestions.length ? `JAH will build 3 fresh questions around ${Array.from(new Set(missedQuestions.map((item) => item.topic))).slice(0, 3).join(", ")}.` : "JAH will make 3 more challenging questions from your notes."}</span></section>
+            <div className="study-dialog-body results-dialog-body"><div className="results-title-row"><div><div className="dialog-kicker">ROUND COMPLETE</div><h2 id="study-dialog-title">{scorePercent >= 70 ? "Solid progress!" : scorePercent >= 40 ? "You’re building momentum." : "A fresh start."}</h2><p className="dialog-subtitle">Your score: <strong>{totalScore} / {totalMarks}</strong> marks</p></div><div className="results-side"><ScoreRing score={totalScore} max={totalMarks}/><MascotMessage reaction={resultMascotReaction} variantIndex={resultVariant} variables={{ score: `${totalScore}/${totalMarks}`, n: `${scorePercent}%` }} className="results-mascot" /></div></div><ImageReadWarning studySet={studySet} onRetry={readImagesMoreCarefully} busy={loading !== "" || !fileReady} /><section className="follow-up-prompt"><b>{missedQuestions.length ? "Want a few more questions on the topics you missed?" : "Feeling ready? Want a harder set to stretch your knowledge?"}</b><span>{missedQuestions.length ? `JAH will build 3 fresh questions around ${Array.from(new Set(missedQuestions.map((item) => item.topic))).slice(0, 3).join(", ")}.` : "JAH will make 3 more challenging questions from your notes."}</span></section>
               <section className="friend-challenge"><label className="challenge-name-field">Your nickname (optional)<input value={challengeOwnerName} maxLength={32} onChange={(event) => setChallengeOwnerName(event.target.value)} placeholder="Your friend" /></label><div><b>Challenge a friend</b><span>Same questions, no sign-up. Your source material stays private. Link expires in 7 days.</span></div>{challengeLink ? <div className="challenge-link-row"><input className="challenge-link-input" aria-label="Challenge link" readOnly value={challengeLink} onFocus={(event) => event.currentTarget.select()} /><button className="dialog-secondary" onClick={copyChallengeLink}>Copy link</button></div> : <button className="dialog-secondary challenge-create-button" disabled={loading !== ""} onClick={createChallengeLink}>{loading === "challenge" ? <><span className="spinner" /> Creating link</> : "Create challenge link"}</button>}{challengeNotice && <small className="challenge-notice" role="status">{challengeNotice}</small>}</section>
-              <details className="results-review-details"><summary>Review topics, answers & explanations</summary>
+              <details className="results-review-details" open={routePath === "/review"} onToggle={(event) => { if (event.currentTarget.open && routePath === "/results") navigateTo("/review"); else if (!event.currentTarget.open && routePath === "/review") navigateTo("/results"); }}><summary>Review topics, answers & explanations</summary>
               <section className="topic-insights" aria-label="Topic performance">
                 <article className="topic-insight-card topic-strong"><div className="topic-insight-heading"><span>↗</span><div><b>STRONG TOPICS</b><small>Keep building on these</small></div></div>
                   {strongTopics.length ? strongTopics.map((topic) => <div className="topic-insight-item" key={topic.topic}><div className="topic-insight-name"><b>{topic.topic}</b><strong>{topic.percentage}% · {topic.earned}/{topic.possible}</strong></div><div className="topic-meter"><span style={{ width: `${topic.percentage}%` }} /></div><div className="topic-source-links">{topic.refs.length ? topic.refs.map((ref) => { const pdfPage = pdfPageNumber(ref); return pdfPage && pdfUrl ? <a key={ref} href={`${pdfUrl}#page=${pdfPage}`} target="_blank" rel="noreferrer">Review {ref} ↗</a> : <span key={ref}>{ref}</span>; }) : <span>Source reference unavailable</span>}</div></div>) : <p className="topic-empty">No topic reached 70% this round. Use the review links below to strengthen the foundations.</p>}
@@ -435,7 +607,7 @@ export default function Home() {
               <div className="dialog-review-list">{studySet.questions.map((item, questionIndex) => <ResultQuestionReview key={questionIndex} question={item} questionIndex={questionIndex} grade={grades[questionIndex]} studentAnswer={answers[questionIndex] ?? ""} pdfUrl={pdfUrl} openByDefault={questionIndex === firstMissedQuestion} />)}</div></details>
               {error && <p className="dialog-error" role="alert">{error}</p>}
             </div>
-            <footer className="dialog-actions result-dialog-actions"><button className="dialog-secondary" onClick={() => setModalOpen(false)}>Finish for now</button><button className="dialog-secondary export-open-button" onClick={() => setExportOpen(true)}><Icon name="download"/> Export PDF</button><button className="dialog-primary" onClick={generateFollowUp} disabled={loading !== "" || !fileReady || (!file && !sourceText)}>{loading === "generate" ? <><span className="spinner" /> Preparing</> : !fileReady ? "Restoring your notes…" : (!file && !sourceText) ? "Source unavailable" : <>{missedQuestions.length ? "Yes, give me 3 more" : "Yes, challenge me"} <span>↗</span></>}</button></footer>
+            <footer className="dialog-actions result-dialog-actions"><button className="dialog-secondary" onClick={closeStudyScreen}>Finish for now</button><button className="dialog-secondary export-open-button" onClick={() => setExportOpen(true)}><Icon name="download"/> Export PDF</button><button className="dialog-primary" onClick={generateFollowUp} disabled={loading !== "" || !fileReady || (!file && !sourceText)}>{loading === "generate" ? <><span className="spinner" /> Preparing</> : !fileReady ? "Restoring your notes…" : (!file && !sourceText) ? "Source unavailable" : <>{missedQuestions.length ? "Yes, give me 3 more" : "Yes, challenge me"} <span>↗</span></>}</button></footer>
           </>}
         </section>
       </div>}
