@@ -582,6 +582,7 @@ h1{color:#172235;font-family:var(--font-display);font-size:clamp(48px,7vw,76px);
 /* Export PDF sheet */
 .export-sheet{width:min(100%,720px);max-height:min(820px,calc(100dvh - 40px));padding:0}.export-sheet-header{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:24px 28px;border-bottom:1px solid #e5e2db;background:#fff}.export-sheet-header h2{margin:7px 0 3px;color:#172235;font-size:30px}.export-sheet-header .jah-button-icon{width:48px;height:48px;border-color:#e5e2db;background:#f3f1e9}.export-sheet-body{display:grid;grid-template-columns:minmax(0,1fr) minmax(220px,.75fr);gap:22px;padding:24px 28px;overflow:auto}.export-sheet-body fieldset{display:grid;gap:10px;margin:0;padding:0;border:0}.export-sheet-body legend{margin-bottom:9px;color:#1c1c17;font-size:16px;font-weight:700}.export-choice{display:flex;align-items:center;gap:12px;min-height:54px;padding:10px 14px;border:1px solid #dedfd7;border-radius:12px;background:#fff;color:#263248;font-size:15px;line-height:1.4;cursor:pointer}.export-choice.selected{border-color:#166534;background:#eff8f0}.export-choice input,.export-checkbox input{width:20px;height:20px;accent-color:#166534}.export-checkbox{display:flex;align-items:center;gap:11px;grid-column:1/-1;min-height:50px;color:#29372e;font-size:15px}.export-preview{align-self:start;padding:16px;border:1px solid #e5e2db;border-radius:14px;background:#f3f1e9}.export-preview strong{font-size:14px}.export-preview p{margin:10px 0;color:#14532d;font-size:15px;font-weight:700}.export-preview small{display:block;color:#51596b;font-size:14px;line-height:1.5}.export-preview>span{display:block;margin-top:13px;color:#485449;font-family:var(--font-counter);font-size:12px}.export-sheet-actions{display:flex;justify-content:flex-end;gap:10px;padding:15px 28px 20px;border-top:1px solid #e5e2db}.export-sheet-actions .jah-button{min-width:120px;min-height:52px}.jah-print-document{display:none}
 @media(max-width:620px){.export-sheet{max-height:calc(100dvh - 20px)}.export-sheet-header{padding:17px 17px}.export-sheet-header h2{font-size:25px}.export-sheet-body{grid-template-columns:1fr;gap:15px;padding:18px 17px}.export-preview{grid-row:3}.export-sheet-actions{padding:12px 15px calc(15px + env(safe-area-inset-bottom))}.export-sheet-actions .jah-button{flex:1;min-width:0;padding-inline:10px;font-size:14px}}
+@media(max-width:620px){.answer-guide-actions .dialog-secondary{flex:1;min-width:0;padding-inline:8px;font-size:13px}}
 @page{size:A4;margin:0}
 @media print{
   html,body{width:210mm!important;min-height:297mm!important;margin:0!important;background:#fff!important}
@@ -767,6 +768,7 @@ h1,h2,h3,.how-title{font-family:var(--font-body)}
 .is-quiz-screen .jah-progress-dots{display:flex}
 .dialog-option.jah-answer-option{grid-template-columns:28px 38px minmax(0,1fr);align-items:center}
 .mobile-status,.mobile-privacy{display:none}
+.past-paper-all-count{display:grid;gap:4px}.past-paper-all-count p{margin:0;color:var(--jah-muted);font-size:14px;line-height:1.4}
 @media(max-width:620px){
  .topbar-right .desktop-status{display:none}
  .topbar-right .mobile-status{display:inline;font-size:12px;white-space:nowrap}

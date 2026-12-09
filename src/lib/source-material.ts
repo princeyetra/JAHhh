@@ -6,7 +6,7 @@ import { OfficeParser, type OfficeChunk } from "officeparser";
 import { UsageLimitError } from "@/lib/usage-limits";
 import { readPageOcrCache, reserveVisionPage, sha256Hex, writePageOcrCache, type TesseractPageResult, type VisionPageResult } from "@/lib/page-ocr-cache";
 
-export type SourceFormat = "pdf" | "docx" | "pptx" | "txt" | "md" | "pasted";
+export type SourceFormat = "pdf" | "docx" | "pptx" | "txt" | "md" | "image" | "pasted";
 export type SourceSection = { ref: string; title: string; text: string };
 export type ExtractedSource = { format: SourceFormat; name: string; sections: SourceSection[]; truncated: boolean; notice?: string; unreadablePages?: number[]; visionAvailable?: boolean };
 
@@ -118,6 +118,55 @@ function isDiagramPage(
     && Math.abs(imageAspect - pageAspect) / pageAspect < 0.12;
   const estimatedAreaRatio = (image.width * image.height) / (page.width * page.height);
   return !likelyFullPageScan && estimatedAreaRatio >= 0.45;
+}
+
+async function processStandaloneImage(bytes: Uint8Array, options: PdfOcrOptions) {
+  const { default: sharp } = await import("sharp");
+  const source = sharp(Buffer.from(bytes), { limitInputPixels: 40_000_000 });
+  const metadata = await source.metadata();
+  if (!metadata.format || !["jpeg", "png", "webp"].includes(metadata.format)) {
+    throw new Error("Choose a JPG, PNG, or WebP image.");
+  }
+  const { data: png } = await source.rotate().resize({ width: 3000, height: 3000, fit: "inside", withoutEnlargement: true }).png().toBuffer({ resolveWithObject: true });
+  const uploadHash = sha256Hex(bytes);
+  const imageHash = sha256Hex(png);
+  const cached = await readPageOcrCache(imageHash);
+  const visionEnabled = options.visionMode !== "off";
+  let vision = cached?.vision;
+
+  // A vision pass can read text while also understanding diagrams and tables.
+  // Its image is transient; only the extracted result is cached.
+  if (visionEnabled && (!vision || vision.failed)) {
+    vision = await runVision(png, 1, imageHash, uploadHash, options, false);
+  }
+
+  let tesseract = cached?.tesseract;
+  if ((!vision || vision.failed) && !tesseract) {
+    let worker: Awaited<ReturnType<typeof createWorker>> | null = null;
+    try {
+      worker = await createWorker("eng", undefined, { langPath: englishOcrDataPath, cacheMethod: "none" });
+      const prepared = Buffer.from(await preprocessOcrImage(png));
+      await worker.setParameters({ tessedit_pageseg_mode: PSM.SINGLE_BLOCK, user_defined_dpi: "250", preserve_interword_spaces: "1" });
+      const first = await worker.recognize(prepared);
+      const firstResult = { ...scoreOcr(first.data.text.trim(), typeof first.data.confidence === "number" ? first.data.confidence : null), text: first.data.text.trim(), confidence: typeof first.data.confidence === "number" ? first.data.confidence : null, failed: false };
+      firstResult.failed = poorOcr(firstResult);
+      tesseract = firstResult;
+      if (firstResult.failed) {
+        await worker.setParameters({ tessedit_pageseg_mode: PSM.SPARSE_TEXT, user_defined_dpi: "250", preserve_interword_spaces: "1" });
+        const fallback = await worker.recognize(prepared);
+        const fallbackResult = { ...scoreOcr(fallback.data.text.trim(), typeof fallback.data.confidence === "number" ? fallback.data.confidence : null), text: fallback.data.text.trim(), confidence: typeof fallback.data.confidence === "number" ? fallback.data.confidence : null, failed: false };
+        fallbackResult.failed = poorOcr(fallbackResult);
+        if (fallbackResult.quality > firstResult.quality) tesseract = fallbackResult;
+      }
+      await writePageOcrCache(imageHash, { ...cached, tesseract, ...(vision ? { vision } : {}) });
+    } finally {
+      if (worker) await worker.terminate().catch((error) => console.error("Could not terminate image OCR worker:", error));
+    }
+  }
+
+  const text = [vision && !vision.failed ? vision.text : "", vision && !vision.failed ? vision.description && `[Diagram description] ${vision.description}` : "", tesseract && !poorOcr(tesseract) ? tesseract.text : ""].filter(Boolean).join("\n\n");
+  if (!text.trim()) throw new Error("JAH couldn’t read text from this image clearly. Try a sharper JPG, PNG, or WebP image, or paste the text.");
+  return { text, visionRead: Boolean(vision && !vision.failed) };
 }
 
 function getVisionPageLimit() {
@@ -315,7 +364,7 @@ export async function extractSource(file: File | null, pastedText: string, ocrOp
     if (file.size > MAX_FILE_SIZE) throw new Error("This file is larger than 20 MB. Choose a smaller file.");
     const extension = extensionOf(file.name);
     if (extension === "doc") throw new Error("Old .doc files are not supported yet. Open it in Word and save it as .docx.");
-    if (!["pdf", "docx", "pptx", "txt", "md"].includes(extension)) throw new Error("Choose a PDF, Word (.docx), PowerPoint (.pptx), .txt, or .md file.");
+    if (!["pdf", "docx", "pptx", "txt", "md", "png", "jpg", "jpeg", "webp"].includes(extension)) throw new Error("Choose a PDF, Word (.docx), PowerPoint (.pptx), JPG, PNG, WebP, .txt, or .md file.");
     const bytes = new Uint8Array(await file.arrayBuffer());
     const isPdf = bytes.length >= 5 && new TextDecoder().decode(bytes.subarray(0, 5)) === "%PDF-";
     const isZip = bytes[0] === 0x50 && bytes[1] === 0x4b && (bytes[2] === 0x03 || bytes[2] === 0x05 || bytes[2] === 0x07);
@@ -325,8 +374,26 @@ export async function extractSource(file: File | null, pastedText: string, ocrOp
     }
     if (isLegacyOffice) throw new Error("This looks like an old Office .doc file. Save it as .docx, .pptx, .txt, or .md and try again.");
     name = file.name;
-    sourceFormat = extension as SourceFormat;
-    if (sourceFormat === "pdf") {
+    sourceFormat = ["png", "jpg", "jpeg", "webp"].includes(extension) ? "image" : extension as SourceFormat;
+    if (sourceFormat === "image") {
+      try {
+        const result = await processStandaloneImage(bytes, ocrOptions);
+        sections = [{ ref: "Image 1", title: "Image 1", text: result.text }];
+        const capped = capSections(sections);
+        return {
+          format: "image",
+          name,
+          sections: capped.sections,
+          truncated: capped.truncated,
+          notice: result.visionRead ? undefined : "JAH read this image with local text OCR. Diagram details may be missed.",
+        };
+      } catch (error) {
+        if (error instanceof UsageLimitError) throw error;
+        if (error instanceof Error && (error.message.startsWith("Choose a JPG") || error.message.startsWith("JAH couldn’t read"))) throw error;
+        console.error("Standalone image reading failed:", error);
+        throw new Error("JAH couldn’t read this image. Choose a clear JPG, PNG, or WebP image and try again.");
+      }
+    } else if (sourceFormat === "pdf") {
       const parser = new PDFParse({ data: Buffer.from(bytes) });
       try {
         const result = await parser.getText();

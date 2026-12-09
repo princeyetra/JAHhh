@@ -9,6 +9,23 @@ import { AnswerOption, Button, Card, Chip, Dropzone, Icon, Mascot, Modal, Progre
 const levels: Difficulty[] = ["foundation", "standard", "challenge"];
 const levelNames: Record<Difficulty, string> = { foundation: "Foundation", standard: "Standard", challenge: "Challenge" };
 const typeNames: Record<Question["type"], string> = { "multiple-choice": "MULTIPLE CHOICE", "short-answer": "SHORT ANSWER", "true-false": "TRUE OR FALSE", challenge: "CHALLENGE QUESTION" };
+const buildProgressCopy = {
+  auto: [
+    { headline: "Reading your material", subtext: "Checking whether it is notes or a question paper." },
+    { headline: "Preparing your study set", subtext: "Choosing practice questions or structured answers." },
+    { headline: "Checking every answer", subtext: "Reviewing explanations and source references." },
+  ],
+  notes: [
+    { headline: "Reading your material", subtext: "Checking pages and notes for the key ideas." },
+    { headline: "Building your study set", subtext: "Writing questions from your course material." },
+    { headline: "Checking every answer", subtext: "Reviewing explanations and source references." },
+  ],
+  "past-paper": [
+    { headline: "Reading every page", subtext: "Finding the original questions and subparts." },
+    { headline: "Preparing structured answers", subtext: "Keeping each answer with its question." },
+    { headline: "Checking every answer", subtext: "Reviewing the working and explanations." },
+  ],
+};
 const PENDING_BUILD_KEY = "jah-pending-build";
 const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
 function screenForPath(path: string) { if (path.startsWith("/quiz/")) return "quiz"; if (path === "/building") return "building"; if (path === "/results") return "results"; if (path === "/review") return "review"; if (path.startsWith("/challenge")) return "challenge"; return "home"; }
@@ -116,25 +133,28 @@ function PastPaperAnswerGuide({ questions, pdfUrl }: { questions: Question[]; pd
 function ExportSheet({ studySet, answers, onClose }: { studySet: StudySet; answers: Record<number, string>; onClose: () => void }) {
   const [format, setFormat] = useState<"questions" | "inline" | "key">("inline");
   const [includeAnswers, setIncludeAnswers] = useState(false);
+  const isAnswerGuide = studySet.mode === "past-paper";
   const download = () => window.print();
   return <Modal label="Export as PDF" onClose={onClose} className="export-sheet">
-    <header className="export-sheet-header"><div><p className="dialog-kicker">TAKE YOUR PRACTICE WITH YOU</p><h2>Export as PDF</h2><p className="dialog-subtitle">{studySet.sourceName} · {studySet.questions.length} questions</p></div><Button variant="icon" aria-label="Close export sheet" onClick={onClose}><Icon name="close"/></Button></header>
-    <div className="export-sheet-body"><fieldset><legend>Choose what to include</legend>
+    <header className="export-sheet-header"><div><p className="dialog-kicker">{isAnswerGuide ? "SAVE YOUR ANSWER GUIDE" : "TAKE YOUR PRACTICE WITH YOU"}</p><h2>{isAnswerGuide ? "Download answer guide" : "Export as PDF"}</h2><p className="dialog-subtitle">{studySet.sourceName} · {studySet.questions.length} {isAnswerGuide ? "answers" : "questions"}</p></div><Button variant="icon" aria-label="Close export sheet" onClick={onClose}><Icon name="close"/></Button></header>
+    <div className="export-sheet-body"><fieldset><legend>{isAnswerGuide ? "Your PDF includes" : "Choose what to include"}</legend>
+      {isAnswerGuide ? <div className="export-choice selected"><Icon name="check"/><span>Every question, structured answer, and explanation</span></div> : <>
       {([ ["questions", "Questions only"], ["inline", "Questions with answers"], ["key", "Questions first with an answer key at the end"] ] as const).map(([value, label]) => <label key={value} className={`export-choice${format === value ? " selected" : ""}`}><input type="radio" name="export-format" value={value} checked={format === value} onChange={() => setFormat(value)}/><span>{label}</span></label>)}
-      </fieldset><label className="export-checkbox"><input type="checkbox" checked={includeAnswers} onChange={(event) => setIncludeAnswers(event.target.checked)}/><span>Include my answers</span></label><div className="export-preview"><strong>Preview</strong><p>{format === "questions" ? "Questions only" : format === "inline" ? "Questions with answers" : "Questions + answer key at end"}</p><small>{includeAnswers ? "Your submitted responses will appear with the questions." : "Your responses will not appear in the PDF."}</small><span>{studySet.questions.length} questions · {studySet.questions.reduce((sum, item) => sum + item.marks, 0)} marks</span></div></div>
-    <footer className="export-sheet-actions"><Button variant="secondary" onClick={onClose}>Cancel</Button><Button onClick={download}><Icon name="download"/> Download / Print</Button></footer>
+      </>}
+      </fieldset>{!isAnswerGuide && <label className="export-checkbox"><input type="checkbox" checked={includeAnswers} onChange={(event) => setIncludeAnswers(event.target.checked)}/><span>Include my answers</span></label>}<div className="export-preview"><strong>Preview</strong><p>{isAnswerGuide ? "Complete answer guide" : format === "questions" ? "Questions only" : format === "inline" ? "Questions with answers" : "Questions + answer key at end"}</p><small>{isAnswerGuide ? "Structured answers and explanations are included." : includeAnswers ? "Your submitted responses will appear with the questions." : "Your responses will not appear in the PDF."}</small><span>{studySet.questions.length} {isAnswerGuide ? "answers" : "questions"} · {studySet.questions.reduce((sum, item) => sum + item.marks, 0)} marks</span></div></div>
+    <footer className="export-sheet-actions"><Button variant="secondary" onClick={onClose}>Cancel</Button><Button onClick={download}><Icon name="download"/> {isAnswerGuide ? "Download PDF" : "Download / Print"}</Button></footer>
     <div className="jah-print-document" aria-hidden="true">
-      <header className="print-document-header"><span>JAH · STUDY SMARTER</span><span>{studySet.difficulty} practice · {studySet.questions.length} questions</span></header>
+      <header className="print-document-header"><span>JAH · STUDY SMARTER</span><span>{isAnswerGuide ? "Past paper answer guide" : `${studySet.difficulty} practice · ${studySet.questions.length} questions`}</span></header>
       <h1>{studySet.title}</h1><p className="print-document-source">{studySet.sourceName}</p>
       <div className="print-document-rule" />
       {studySet.questions.map((question, index) => <article className="print-question" key={`${index}-${question.question}`}>
-        <div className="print-question-meta"><span>QUESTION {index + 1}</span><span>{question.marks} {question.marks === 1 ? "MARK" : "MARKS"}</span></div>
+        <div className="print-question-meta"><span>{isAnswerGuide ? "ANSWER" : "QUESTION"} {index + 1}</span><span>{question.marks} {question.marks === 1 ? "MARK" : "MARKS"}</span></div>
         <h2>{question.question}</h2>
         {question.choices?.length ? <ol className="print-choices" type="A">{question.choices.map((choice, choiceIndex) => <li key={choiceIndex}>{choice}</li>)}</ol> : null}
         {includeAnswers && answers[index] && <p className="print-student-answer"><b>Your answer</b><br/>{answers[index]}</p>}
-        {format === "inline" && <div className="print-model-answer"><p><b>Answer</b><br/>{question.answer}</p><p><b>Explanation</b><br/>{question.explanation}</p></div>}
+        {(isAnswerGuide || format === "inline") && <div className="print-model-answer"><p><b>{isAnswerGuide ? "Structured answer" : "Answer"}</b><br/>{question.answer}</p><p><b>Explanation</b><br/>{question.explanation}</p></div>}
       </article>)}
-      {format === "key" && <section className="print-answer-key"><h2>Answer key and explanations</h2>{studySet.questions.map((question, index) => <article key={index}><h3>Question {index + 1}</h3><p><b>Answer:</b> {question.answer}</p><p><b>Explanation:</b> {question.explanation}</p></article>)}</section>}
+      {!isAnswerGuide && format === "key" && <section className="print-answer-key"><h2>Answer key and explanations</h2>{studySet.questions.map((question, index) => <article key={index}><h3>Question {index + 1}</h3><p><b>Answer:</b> {question.answer}</p><p><b>Explanation:</b> {question.explanation}</p></article>)}</section>}
       <footer className="print-document-footer"><span>JAH · Your personal study coach</span><span>{studySet.questions.length} questions · {studySet.questions.reduce((sum, question) => sum + question.marks, 0)} marks</span></footer>
     </div>
   </Modal>;
@@ -151,7 +171,7 @@ export default function Home() {
   const [processingStep, setProcessingStep] = useState(0);
   const [inputMode, setInputMode] = useState<"upload" | "paste" | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
-  const [practiceMode, setPracticeMode] = useState<"notes" | "past-paper">("notes");
+  const [practiceMode, setPracticeMode] = useState<"auto" | "notes" | "past-paper">("auto");
   const [interruptedBuild, setInterruptedBuild] = useState(false);
   const [routePath, setRoutePath] = useState("/");
   const [buildingRest, setBuildingRest] = useState(false);
@@ -271,7 +291,7 @@ export default function Home() {
       if (!raw) return;
       const pending = JSON.parse(raw) as { mode?: unknown; difficulty?: unknown; count?: unknown };
       const timer = window.setTimeout(() => {
-        if (pending.mode === "notes" || pending.mode === "past-paper") setPracticeMode(pending.mode);
+        if (pending.mode === "auto" || pending.mode === "notes" || pending.mode === "past-paper") setPracticeMode(pending.mode);
         if (levels.includes(pending.difficulty as Difficulty)) setDifficulty(pending.difficulty as Difficulty);
         if ([3, 5, 8, 10, 15].includes(Number(pending.count))) setCount(Number(pending.count));
         setInterruptedBuild(true);
@@ -305,8 +325,8 @@ export default function Home() {
   function chooseFile(next?: File) {
     if (!next) return;
     const extension = next.name.toLowerCase().split(".").pop();
-    const acceptedMime: Record<string, string[]> = { pdf: ["application/pdf", ""], docx: ["application/vnd.openxmlformats-officedocument.wordprocessingml.document", "application/zip", "application/octet-stream", ""], pptx: ["application/vnd.openxmlformats-officedocument.presentationml.presentation", "application/zip", "application/octet-stream", ""], txt: ["text/plain", "application/octet-stream", ""], md: ["text/markdown", "text/plain", "application/octet-stream", ""] };
-    if (!extension || !acceptedMime[extension] || !acceptedMime[extension].includes(next.type)) { setError("That file type isn’t supported. Choose a PDF, .docx, .pptx, .txt, or .md file."); return; }
+    const acceptedMime: Record<string, string[]> = { pdf: ["application/pdf", ""], docx: ["application/vnd.openxmlformats-officedocument.wordprocessingml.document", "application/zip", "application/octet-stream", ""], pptx: ["application/vnd.openxmlformats-officedocument.presentationml.presentation", "application/zip", "application/octet-stream", ""], txt: ["text/plain", "application/octet-stream", ""], md: ["text/markdown", "text/plain", "application/octet-stream", ""], png: ["image/png", "application/octet-stream", ""], jpg: ["image/jpeg", "application/octet-stream", ""], jpeg: ["image/jpeg", "application/octet-stream", ""], webp: ["image/webp", "application/octet-stream", ""] };
+    if (!extension || !acceptedMime[extension] || !acceptedMime[extension].includes(next.type)) { setError("That file type isn’t supported. Choose a PDF, Word or PowerPoint file, JPG, PNG, WebP, .txt, or .md file."); return; }
     if (next.size > MAX_UPLOAD_BYTES) { setError("That file is over 20 MB. Choose a smaller file to continue."); return; }
     setFile(next); setSourceText(""); setStudySet(null); setGrades(null); setAnswers({}); setError(""); setModalOpen(false);
   }
@@ -329,14 +349,16 @@ export default function Home() {
       setError("Paste your course notes before building a study set.");
       return;
     }
-    try { window.localStorage.setItem(PENDING_BUILD_KEY, JSON.stringify({ mode: studySet?.mode ?? practiceMode, difficulty: nextDifficulty, count: nextCount })); } catch { /* The build can continue without a recovery checkpoint. */ }
+    const selectedMode = studySet?.mode ?? practiceMode;
+    const requestCount = selectedMode === "past-paper" ? 15 : nextCount;
+    try { window.localStorage.setItem(PENDING_BUILD_KEY, JSON.stringify({ mode: selectedMode, difficulty: nextDifficulty, count: requestCount })); } catch { /* The build can continue without a recovery checkpoint. */ }
     setInterruptedBuild(false);
     setError(""); setProcessingStep(0); setLoading("generate"); setBuildingRest(false); generationStartedAt.current = performance.now();
     navigateTo("/building");
     const form = new FormData();
     if (activeInputMode === "upload" && file) form.set("file", file); else form.set("text", sourceText);
-    form.set("difficulty", nextDifficulty); form.set("count", String(nextCount));
-    form.set("mode", studySet?.mode ?? practiceMode);
+    form.set("difficulty", nextDifficulty); form.set("count", String(requestCount));
+    form.set("mode", selectedMode);
     if (followUp?.length) form.set("followUp", JSON.stringify(followUp));
     if (visionPages?.length) form.set("visionPages", JSON.stringify(visionPages));
     form.set("stream", "ndjson");
@@ -357,7 +379,13 @@ export default function Home() {
         if (done && buffer.trim()) { lines.push(buffer); buffer = ""; }
         for (const line of lines) {
           if (!line.trim()) continue;
-          const event = JSON.parse(line) as { type: string; studySet?: StudySet; question?: Question; index?: number; total?: number };
+          const event = JSON.parse(line) as { type: string; stage?: string; resolvedMode?: "notes" | "past-paper"; error?: string; studySet?: StudySet; question?: Question; index?: number; total?: number };
+          if (event.type === "progress") {
+            const stageIndex: Record<string, number> = { reading: 0, drafting: 1, checking: 2 };
+            if (event.stage && event.stage in stageIndex) setProcessingStep(stageIndex[event.stage]);
+            if (event.resolvedMode && practiceMode === "auto") setPracticeMode(event.resolvedMode);
+          }
+          if (event.type === "error") throw new Error(event.error || "Could not make a study set.");
           if (event.type === "meta" && event.studySet) { streamStarted = true; streamExpected = event.total ?? 0; receivedQuestionIndexes.clear(); setStudySet({ ...event.studySet, questions: [], expectedQuestionCount: streamExpected, generationComplete: false }); setModalOpen(true); setBuildingRest(true); }
           if (event.type === "question" && event.question) {
             const questionIndex = Number.isInteger(event.index) ? event.index! : receivedQuestionIndexes.size;
@@ -382,7 +410,8 @@ export default function Home() {
     } catch (cause) {
       window.localStorage.removeItem(PENDING_BUILD_KEY);
       setInterruptedBuild(false);
-      if (streamStarted) { setStudySet(null); setModalOpen(false); setGrades(null); setAnswers({}); navigateTo("/"); }
+      if (streamStarted) { setStudySet(null); setModalOpen(false); setGrades(null); setAnswers({}); }
+      if (streamStarted || routePath === "/building") navigateTo("/");
       setError(cause instanceof Error ? cause.message : "Could not make a study set.");
     }
     finally { setBuildingRest(false); setLoading(""); }
@@ -519,7 +548,7 @@ export default function Home() {
         {studyStats.completedRounds > 0 && <p className="session-stats"><strong>{studyStats.streak} day streak</strong><span>Best round {studyStats.bestPercent}%</span><span>{studyStats.completedRounds} rounds practiced on this device</span></p>}
         <ImageReadWarning studySet={studySet} onRetry={readImagesMoreCarefully} busy={loading !== "" || !fileReady} />
         {grades && <p className="session-score">Last round: <strong>{totalScore} / {totalMarks} marks</strong></p>}
-        <div className="session-actions"><button className="submit-button" onClick={() => { setError(""); setModalOpen(true); navigateTo(studySet.mode === "past-paper" ? "/review" : grades ? "/results" : `/quiz/${index + 1}`); }}>{studySet.mode === "past-paper" ? "Open answer guide" : grades ? "Review your results" : "Continue your quiz"} <span>↗</span></button><button className="secondary-button" onClick={() => { setStudySet(null); clearFile(); setGrades(null); setAnswers({}); setError(""); navigateTo("/"); }}>Create another set</button></div>
+        <div className="session-actions"><button className="submit-button" onClick={() => { setError(""); setModalOpen(true); navigateTo(studySet.mode === "past-paper" ? "/review" : grades ? "/results" : `/quiz/${index + 1}`); }}>{studySet.mode === "past-paper" ? "Open answer guide" : grades ? "Review your results" : "Continue your quiz"} <span>↗</span></button><button className="secondary-button" onClick={() => { setStudySet(null); clearFile(); setGrades(null); setAnswers({}); setPracticeMode("auto"); setError(""); navigateTo("/"); }}>Create another set</button></div>
       </section> : <>
         <div className="landing-grid">
         <section className="hero" id="top">
@@ -532,23 +561,25 @@ export default function Home() {
             <Chip type="button" selected={practiceMode === "notes"} onClick={() => setPracticeMode("notes")}>Study notes</Chip>
             <Chip type="button" selected={practiceMode === "past-paper"} onClick={() => setPracticeMode("past-paper")}>Past questions</Chip>
           </div>
-          <p className="mode-description">{practiceMode === "past-paper" ? "Upload a past paper and JAH will give you structured answers, working, and explanations for its questions." : "Upload notes or course material and JAH will build a fresh exam-style practice set."}</p>
+          <p className="mode-description">{practiceMode === "past-paper" ? "JAH will provide structured answers for every readable question in the paper." : practiceMode === "notes" ? "JAH will build a fresh exam-style practice set from your notes." : "JAH will detect notes or a past paper and choose the right study format."}</p>
           <div className="material-mode input-mode" role="group" aria-label="Choose course material input">
             <Chip type="button" selected={activeInputMode === "upload"} onClick={() => { setInputMode("upload"); setError(""); }}>Upload a file</Chip>
             <Chip type="button" selected={activeInputMode === "paste"} onClick={choosePasteMode}>Paste notes</Chip>
           </div>
-          <input ref={fileInput} className="visually-hidden" type="file" accept="application/pdf,.pdf,.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document,.pptx,application/vnd.openxmlformats-officedocument.presentationml.presentation,.txt,text/plain,.md,text/markdown" onChange={(event) => chooseFile(event.target.files?.[0])} />
+          <input ref={fileInput} className="visually-hidden" type="file" accept="application/pdf,.pdf,.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document,.pptx,application/vnd.openxmlformats-officedocument.presentationml.presentation,.png,image/png,.jpg,.jpeg,image/jpeg,.webp,image/webp,.txt,text/plain,.md,text/markdown" onChange={(event) => chooseFile(event.target.files?.[0])} />
           {activeInputMode === "upload" ? <Dropzone hasFile={Boolean(file)} onClick={() => fileInput.current?.click()} onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); chooseFile(event.dataTransfer.files[0]); }}>
-            <span className="file-icon"><Icon name={file ? "check" : "upload"} size={24}/></span><span className="drop-copy"><strong>{file ? file.name : "Drop your course material here"}</strong><small>{file ? `${(file.size / 1024 / 1024).toFixed(2)} MB · Ready to study` : "PDF, DOCX, PPTX, TXT or MD · max 20 MB"}</small></span>
+            <span className="file-icon"><Icon name={file ? "check" : "upload"} size={24}/></span><span className="drop-copy"><strong>{file ? file.name : "Drop your course material here"}</strong><small>{file ? `${(file.size / 1024 / 1024).toFixed(2)} MB · Ready to study` : "PDF, DOCX, PPTX, JPG, PNG, WebP, TXT or MD · max 20 MB"}</small></span>
             {file && <span className="remove-file" onClick={(event) => { event.stopPropagation(); clearFile(); setError(""); }}>Remove</span>}
           </Dropzone> : <label className="paste-notes"><span>Paste or type your course notes</span><textarea value={sourceText} onChange={(event) => setSourceText(event.target.value)} maxLength={500000} rows={7} placeholder="Copy notes from Word, Google Docs, or your course site and paste them here…" /><small>{sourceText.length.toLocaleString()} characters · Your notes are capped before being sent to AI</small></label>}
           <p className="material-note"><span className="desktop-privacy">JAH reads printed English in images. Page images may be sent temporarily to our AI provider for OCR; images aren’t stored.</span><span className="mobile-privacy">Notes aren’t saved. Images sent for OCR aren’t stored.</span></p>
           <div className="stitch-settings">
-            <div className="stitch-setting"><span className="stitch-setting-label">{practiceMode === "past-paper" ? "QUESTIONS TO ANSWER" : "QUESTIONS"}</span><div className="stitch-choice-row" role="group" aria-label="Question count">{[5, 10, 15].map((value) => <Chip key={value} type="button" selected={count === value} className="stitch-choice" onClick={() => setCount(value)}>{value}</Chip>)}</div></div>
-            {practiceMode !== "past-paper" && <div className="stitch-setting"><span className="stitch-setting-label">DIFFICULTY</span><div className="stitch-choice-row" role="group" aria-label="Difficulty">{levels.map((value) => <Chip key={value} type="button" selected={difficulty === value} className="stitch-choice" onClick={() => setDifficulty(value)}>{value === "challenge" ? "Exam-ready" : levelNames[value]}</Chip>)}</div></div>}
+            {practiceMode === "past-paper" ? <div className="past-paper-all-count"><span className="stitch-setting-label">ANSWER GUIDE</span><p>All readable questions · Up to 15 per set</p></div> : <>
+              <div className="stitch-setting"><span className="stitch-setting-label">QUESTIONS</span><div className="stitch-choice-row" role="group" aria-label="Question count">{[5, 10, 15].map((value) => <Chip key={value} type="button" selected={count === value} className="stitch-choice" onClick={() => setCount(value)}>{value}</Chip>)}</div></div>
+              <div className="stitch-setting"><span className="stitch-setting-label">DIFFICULTY</span><div className="stitch-choice-row" role="group" aria-label="Difficulty">{levels.map((value) => <Chip key={value} type="button" selected={difficulty === value} className="stitch-choice" onClick={() => setDifficulty(value)}>{value === "challenge" ? "Exam-ready" : levelNames[value]}</Chip>)}</div></div>
+            </>}
           </div>
           <div className="form-footer"><span>{practiceMode === "past-paper" ? "Structured answers · Clear working · Source references" : "Mixed exam questions · Notes processed for this set, not saved by JAH"}</span><Button className="submit-button" type="button" onClick={() => generateSet()} disabled={loading !== "" || !fileReady}>{loading === "generate" ? <><span className="spinner" /> {practiceMode === "past-paper" ? "Preparing answers" : "Reading your material"}</> : <>{interruptedBuild ? "Resume" : practiceMode === "past-paper" ? "Build answer guide" : "Build my study set"} <span>↗</span></>}</Button></div>
-          {loading === "generate" && <MascotMessage reaction="processing" variantIndex={processingStep} className="mascot-processing" />}
+          {loading === "generate" && <MascotMessage reaction="processing" variantIndex={processingStep} override={buildProgressCopy[practiceMode][processingStep] ?? buildProgressCopy[practiceMode][2]} className="mascot-processing" />}
           {error && <p className="error" role="alert">{error}</p>}
         </Card>
         </div>
@@ -568,7 +599,7 @@ export default function Home() {
           {studySet.mode === "past-paper" ? <>
             <PastPaperAnswerGuide questions={studySet.questions} pdfUrl={pdfUrl} />
             <ImageReadWarning studySet={studySet} onRetry={readImagesMoreCarefully} busy={loading !== "" || !fileReady} />
-            <footer className="dialog-actions answer-guide-actions"><button className="dialog-secondary" onClick={closeStudyScreen}>Close answer guide</button></footer>
+            <footer className="dialog-actions answer-guide-actions"><button className="dialog-secondary" onClick={() => setExportOpen(true)}><Icon name="download"/> Download PDF</button><button className="dialog-secondary" onClick={closeStudyScreen}>Close guide</button></footer>
           </> : !grades ? <>
             <div className="study-dialog-body">
               <div className="dialog-kicker">{levelNames[studySet.difficulty].toUpperCase()} PRACTICE <span>·</span> {buildingRest ? "BUILDING THE REST" : `${studySet.questions.length} QUESTIONS`}</div>
