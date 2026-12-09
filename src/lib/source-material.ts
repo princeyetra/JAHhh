@@ -423,8 +423,10 @@ export async function extractSource(file: File | null, pastedText: string, ocrOp
         const ocrMode = ocrOptions.mode === "vision" ? "vision" : "tesseract";
         const visionEnabled = ocrOptions.visionMode !== "off";
         const retryPages = ocrOptions.retryVisionPages ?? [];
+        const imageOnlyPages = imagePageNumbers.filter((page) => (pageTexts.get(page)?.length ?? 0) < 80);
         const pagesForOcr = imagePageNumbers.slice(0, MAX_PDF_OCR_PAGES);
-        const pagesToProcess = imagePageNumbers;
+        const diagramPagesForVision = visionEnabled ? Array.from(diagramPages).slice(0, getVisionPageLimit()) : [];
+        const pagesToProcess = Array.from(new Set([...pagesForOcr, ...diagramPagesForVision])).sort((a, b) => a - b);
         const parsedOcr = new Map<number, { text: string; unreadable: boolean; diagram: boolean; visionLimitReached?: boolean }>();
         let visionLimitReached = false;
         let worker: Awaited<ReturnType<typeof createWorker>> | null = null;
@@ -464,7 +466,7 @@ export async function extractSource(file: File | null, pastedText: string, ocrOp
           pageTexts.set(pageNumber, [existing, pageResult.text].filter(Boolean).join("\n\n[Text recognized in image]\n"));
         }
         const unreadablePages = Array.from(new Set([
-          ...imagePageNumbers.filter((page) => !pagesToProcess.includes(page)),
+          ...imageOnlyPages.filter((page) => !pagesForOcr.includes(page)),
           ...Array.from(parsedOcr, ([page, value]) => value.unreadable ? page : -1).filter((page) => page > 0),
         ])).sort((a, b) => a - b);
         const unreadableNotice = formatSkippedPages(unreadablePages);

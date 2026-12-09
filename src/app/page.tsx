@@ -5,6 +5,7 @@ import { getClientUsageId, useStudySession, type Difficulty, type Grade, type Qu
 import { MascotMessage } from "./mascot";
 import { PwaRegister } from "./pwa-register";
 import { AnswerOption, Button, Card, Chip, Dropzone, Icon, Mascot, Modal, ProgressDots, ScoreRing, Toast } from "./ui";
+import { apiErrorMessage, readApiJson } from "@/lib/api-response";
 
 const levels: Difficulty[] = ["foundation", "standard", "challenge"];
 const levelNames: Record<Difficulty, string> = { foundation: "Foundation", standard: "Standard", challenge: "Challenge" };
@@ -82,8 +83,7 @@ function ResultQuestionReview({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ kind: feedbackKind, topic: question.topic, question: question.question, details: feedbackDetails }),
       });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || "Could not save the report.");
+      await readApiJson<{ success?: boolean }>(response, "Could not save the report.");
       setFeedbackMessage("Thanks. Your report is saved for review.");
       setFeedbackDetails("");
       setFlagOpen(false);
@@ -368,7 +368,8 @@ export default function Home() {
     const receivedQuestionIndexes = new Set<number>();
     try {
       const response = await fetch("/api/study", { method: "POST", headers: { "x-jah-client-id": getClientUsageId() }, body: form });
-      if (!response.ok) { const data = await response.json(); throw new Error(data.error || "Could not make a study set."); }
+      if (!response.ok) throw new Error(await apiErrorMessage(response, "Could not make a study set."));
+      if (!response.headers.get("content-type")?.includes("application/x-ndjson")) throw new Error(await apiErrorMessage(response, "JAH returned an unexpected response. Please try again."));
       if (!response.body) throw new Error("Your browser could not open the study stream. Please try again.");
       window.localStorage.removeItem(PENDING_BUILD_KEY);
       setDifficulty(nextDifficulty); if (!followUp && !visionPages && [5, 10, 15].includes(nextCount)) setCount(nextCount); setIndex(0); setAnswers({}); setGrades(null); setChallengeLink(""); setChallengeNotice(""); setError(""); setDirection("next");
@@ -430,8 +431,7 @@ export default function Home() {
       const manual = studySet.questions.map((question, questionIndex) => ({ question, studentAnswer: answers[questionIndex] ?? "", originalIndex: questionIndex })).filter(({ question }) => !question.choices?.length);
       if (manual.length) {
         const response = await fetch("/api/study", { method: "POST", headers: { "Content-Type": "application/json", "x-jah-client-id": getClientUsageId() }, body: JSON.stringify({ questions: manual.map(({ question, studentAnswer }) => ({ question, studentAnswer })) }) });
-        const data = await response.json();
-        if (!response.ok) throw new Error(data.error || "Could not mark your answers.");
+        const data = await readApiJson<{ grades: Grade[] }>(response, "Could not mark your answers.");
         (data.grades as Grade[]).forEach((grade, gradeIndex) => { nextGrades[manual[gradeIndex].originalIndex] = grade; });
       }
       const today = localDateKey(new Date());
@@ -455,8 +455,7 @@ export default function Home() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "create", title: studySet.title, ownerName: challengeOwnerName, ownerScore: totalScore, questions: studySet.questions }),
       });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || "Could not create a challenge link.");
+      const data = await readApiJson<{ link: string }>(response, "Could not create a challenge link.");
       setChallengeLink(data.link as string);
       try {
         await navigator.clipboard.writeText(data.link as string);

@@ -6,6 +6,7 @@ import type { PublicChallenge } from "@/lib/challenges";
 import type { Grade } from "../study-session";
 import { MascotMessage, type MascotReactionId } from "../mascot";
 import { getClientUsageId } from "../study-session";
+import { readApiJson } from "@/lib/api-response";
 
 type ReviewItem = { question: string; topic: string; answer: string; explanation: string };
 type ChallengeResult = { grades: Grade[]; ownerScore: number; ownerMaxMarks: number; ownerName: string; playerName: string; review: ReviewItem[] };
@@ -37,11 +38,10 @@ export default function ChallengeClient() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ action: "open", token: sharedToken }),
         });
-        const data = await response.json();
-        if (!response.ok) throw new Error(data.error || "This challenge link is invalid or has expired.");
+        const data = await readApiJson<PublicChallenge>(response, "This challenge link is invalid or has expired.");
         if (active) {
-          setChallenge(data as PublicChallenge);
-          setAnswers((data as PublicChallenge).questions.map(() => ""));
+          setChallenge(data);
+          setAnswers(data.questions.map(() => ""));
         }
       } catch (cause) {
         if (active) setError(cause instanceof Error ? cause.message : "Could not open this challenge link.");
@@ -63,9 +63,7 @@ export default function ChallengeClient() {
         headers: { "Content-Type": "application/json", "x-jah-client-id": getClientUsageId() },
         body: JSON.stringify({ challengeToken: token, answers, playerName }),
       });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || "Could not mark this challenge.");
-      setResult(data as ChallengeResult);
+      setResult(await readApiJson<ChallengeResult>(response, "Could not mark this challenge."));
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not mark this challenge.");
     } finally {
