@@ -251,13 +251,6 @@ export default function Home() {
   }, [routePath, studySet, setIndex, setModalOpen]);
 
   useEffect(() => {
-    if (!modalOpen) return;
-    const oldOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => { document.body.style.overflow = oldOverflow; };
-  }, [modalOpen]);
-
-  useEffect(() => {
     if (!modalOpen || !studySet || grades || screenForPath(routePath) !== "quiz") return;
     const handleKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
@@ -534,7 +527,7 @@ export default function Home() {
   const nextDifficulty: Difficulty = difficulty === "foundation" ? "standard" : "challenge";
 
   return (
-    <main className="jah-shell">
+    <main className={`jah-shell${studySet && modalOpen ? " study-session-shell" : ""}`}>
       <header className="topbar">
         <a className="brand" href="#top" aria-label="JAH home"><span className="brand-mark">J</span><span>JAH</span></a>
         <div className="topbar-right"><span className="status-dot" /> <span className="desktop-status">Free for Ghanaian university students · No signup</span><span className="mobile-status">Free · No signup</span><PwaRegister /></div>
@@ -587,12 +580,13 @@ export default function Home() {
       {error && studySet && <p className="error" role="alert">{error}</p>}
       <footer><span>JAH · STUDY COMPANION</span><span>Built for late-night revision across UG, KNUST, UCC, and beyond.</span></footer>
 
-      {studySet && modalOpen && <div className="study-dialog-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget && !loading) closeStudyScreen(); }}>
-        <section className={`study-dialog ${studySet.mode === "past-paper" ? "is-answer-guide" : grades ? "is-results-screen" : "is-quiz-screen"}`} role="dialog" aria-modal="true" aria-labelledby="study-dialog-title">
+      {studySet && modalOpen && <div className="study-dialog-backdrop">
+        <div className="study-page-topbar"><button type="button" onClick={() => !loading && closeStudyScreen()}>← Back to study set</button></div>
+        <section className={`study-dialog ${studySet.mode === "past-paper" ? "is-answer-guide" : grades ? "is-results-screen" : "is-quiz-screen"}`} aria-labelledby="study-dialog-title">
           <header className="dialog-art-header">
             <div className="dialog-brand"><span className="brand-mark">J</span><span><b>{studySet.mode === "past-paper" ? "Answer guide" : "Study round"}</b><small>{studySet.mode === "past-paper" ? "Past questions" : `${levelNames[studySet.difficulty]} practice`}</small></span></div>
             <div className="dialog-screen-meta">{studySet.mode === "past-paper" ? "Past paper answer guide" : grades ? "Round complete" : `Question ${index + 1} of ${studySet.questions.length}`}<span>{grades ? "Results" : studySet.mode === "past-paper" ? "Structured answers" : "Untimed"}</span></div>
-            <button className="dialog-close" aria-label="Close quiz" onClick={() => !loading && closeStudyScreen()}>×</button>
+            <button className="dialog-close" aria-label="Back to study set" onClick={() => !loading && closeStudyScreen()}>←</button>
             <svg className="study-art" viewBox="0 0 180 112" role="img" aria-label="A book and pencil"><ellipse cx="90" cy="101" rx="53" ry="6" fill="#d8eae3"/><path d="M37 78c16-7 33-7 52 0v19c-19-7-36-7-52 0V78Z" fill="#fff" stroke="#81a99a" strokeWidth="2"/><path d="M89 78c17-7 34-7 53 0v19c-19-7-36-7-53 0V78Z" fill="#f8fffb" stroke="#81a99a" strokeWidth="2"/><path d="M89 79v20M49 84c11-3 21-2 31 2M101 86c11-4 21-4 31-1" fill="none" stroke="#a6c5b8" strokeWidth="2" strokeLinecap="round"/><path d="m119 30 9 4-30 39-9 5 2-10 28-38Z" fill="#e88770" stroke="#ca6f5a" strokeWidth="2"/><path d="m90 78 2-10 7 5-9 5Z" fill="#f0c58a"/><path d="M56 53c3-13 12-21 25-21" fill="none" stroke="#d6a95f" strokeWidth="2" strokeDasharray="3 5" strokeLinecap="round"/><path d="m48 46 5 3-5 3-3-5 3-1Zm89-19 4 2-4 3-3-4 3-1Z" fill="#d6a95f"/></svg>
           </header>
           {studySet.mode === "past-paper" ? <>
