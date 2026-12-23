@@ -527,20 +527,26 @@ export default function Home() {
   const nextDifficulty: Difficulty = difficulty === "foundation" ? "standard" : "challenge";
 
   return (
-    <main className={`jah-shell${studySet && modalOpen ? " study-session-shell" : ""}`}>
+    <main className={`jah-shell${studySet ? " study-session-shell" : ""}${studySet && modalOpen ? " is-study-active" : ""}`}>
       <header className="topbar">
         <a className="brand" href="#top" aria-label="JAH home"><span className="brand-mark">J</span><span>JAH</span></a>
         <div className="topbar-right"><span className="status-dot" /> <span className="desktop-status">Free for Ghanaian university students · No signup</span><span className="mobile-status">Free · No signup</span><PwaRegister /></div>
       </header>
 
-      {studySet ? <section className="session-card" id="top">
-        <div className="eyebrow"><span className="sparkle">✳</span> YOUR STUDY SESSION IS READY</div>
-        <h1>{studySet.title}</h1>
-        <p className="intro">{studySet.sourceName} · {studySet.questions.length} {studySet.mode === "past-paper" ? "structured answers" : `questions · ${levelNames[studySet.difficulty]} difficulty`}</p>
-        {studyStats.completedRounds > 0 && <p className="session-stats"><strong>{studyStats.streak} day streak</strong><span>Best round {studyStats.bestPercent}%</span><span>{studyStats.completedRounds} rounds practiced on this device</span></p>}
-        <ImageReadWarning studySet={studySet} onRetry={readImagesMoreCarefully} busy={loading !== "" || !fileReady} />
-        {grades && <p className="session-score">Last round: <strong>{totalScore} / {totalMarks} marks</strong></p>}
-        <div className="session-actions"><button className="submit-button" onClick={() => { setError(""); setModalOpen(true); navigateTo(studySet.mode === "past-paper" ? "/review" : grades ? "/results" : `/quiz/${index + 1}`); }}>{studySet.mode === "past-paper" ? "Open answer guide" : grades ? "Review your results" : "Continue your quiz"} <span>↗</span></button><button className="secondary-button" onClick={() => { setStudySet(null); clearFile(); setGrades(null); setAnswers({}); setPracticeMode("auto"); setError(""); navigateTo("/"); }}>Create another set</button></div>
+      {studySet ? <section className="session-card redesigned-session" id="top" aria-labelledby="session-title">
+        <div className="session-overview-main">
+          <div className="session-overview-breadcrumb"><span>Your study sets</span><i>›</i><span>Ready to practice</span></div>
+          <div className="session-overview-heading"><span className="session-overview-icon" aria-hidden="true">✦</span><div><div className="eyebrow"><span className="sparkle">✳</span> YOUR STUDY SESSION IS READY</div><h1 id="session-title">{studySet.title}</h1><p className="intro">{studySet.sourceName}</p></div></div>
+          <div className="session-overview-chips"><span>{studySet.questions.length} {studySet.mode === "past-paper" ? "structured answers" : "questions"}</span><span>{levelNames[studySet.difficulty]} difficulty</span><span>Untimed</span></div>
+          <ImageReadWarning studySet={studySet} onRetry={readImagesMoreCarefully} busy={loading !== "" || !fileReady} />
+        </div>
+        <aside className="session-overview-side" aria-label="Session overview and actions">
+          <div className="session-overview-side-heading"><span>✦</span><div><b>Session overview</b><small>Your progress on this device</small></div></div>
+          <div className="session-overview-stats"><div><span>Day streak</span><b>{studyStats.streak}</b><small>{studyStats.streak === 1 ? "day" : "days"}</small></div><div><span>Best round</span><b>{studyStats.bestPercent}%</b><small>personal best</small></div><div><span>Rounds</span><b>{studyStats.completedRounds}</b><small>completed</small></div></div>
+          {grades && <p className="session-overview-last-score">Last round <strong>{totalScore} / {totalMarks} marks</strong></p>}
+          <div className="session-actions"><button className="submit-button" onClick={() => { setError(""); setModalOpen(true); navigateTo(studySet.mode === "past-paper" ? "/review" : grades ? "/results" : `/quiz/${index + 1}`); }}>{studySet.mode === "past-paper" ? "Open answer guide" : grades ? "Review your results" : "Continue practice"} <span>↗</span></button><button className="secondary-button" onClick={() => { setStudySet(null); clearFile(); setGrades(null); setAnswers({}); setPracticeMode("auto"); setError(""); navigateTo("/"); }}>Create another set</button></div>
+          <div className="session-overview-mascot"><Mascot pose="reading" loading="lazy" alt="JAH is ready to help"/><span>JAH is ready when you are.</span></div>
+        </aside>
       </section> : <>
         <div className="landing-grid">
         <section className="hero" id="top">
@@ -548,7 +554,7 @@ export default function Home() {
           <div className="hero-heading-row"><div className="hero-mascot-frame"><Mascot pose="reading" loading="eager" alt="JAH, a cheerful yellow spiral notepad mascot reading a textbook"/><span className="hero-mascot-spark">✦</span></div><h1>Make your notes work harder.</h1></div>
           <p className="intro">Turn your notes into practice. Build on what you miss.</p>
         </section>
-        <Card className="workbench" aria-label="Create a study session">
+        <Card className="workbench studio-card" aria-label="Create a study session">
           <div className="material-mode" role="group" aria-label="Choose study mode">
             <Chip type="button" selected={practiceMode === "notes"} onClick={() => setPracticeMode("notes")}>Study notes</Chip>
             <Chip type="button" selected={practiceMode === "past-paper"} onClick={() => setPracticeMode("past-paper")}>Past questions</Chip>
@@ -594,25 +600,35 @@ export default function Home() {
             <ImageReadWarning studySet={studySet} onRetry={readImagesMoreCarefully} busy={loading !== "" || !fileReady} />
             <footer className="dialog-actions answer-guide-actions"><button className="dialog-secondary" onClick={() => setExportOpen(true)}><Icon name="download"/> Download PDF</button><button className="dialog-secondary" onClick={closeStudyScreen}>Close guide</button></footer>
           </> : !grades ? <>
-            <div className="study-dialog-body">
+            <div className="study-dialog-body dialog-workspace">
+              <section className="dialog-main-panel" aria-label="Current question">
+              <div className="dialog-breadcrumb"><span>Study round</span><i>›</i><span>Question {index + 1} of {studySet.questions.length}</span></div>
               <div className="dialog-kicker">{levelNames[studySet.difficulty].toUpperCase()} PRACTICE <span>·</span> {buildingRest ? "BUILDING THE REST" : `${studySet.questions.length} QUESTIONS`}</div>
               <h2 id="study-dialog-title">{studySet.title}</h2><p className="dialog-subtitle">{studySet.sourceName}</p>
               <ImageReadWarning studySet={studySet} onRetry={readImagesMoreCarefully} busy={loading !== "" || !fileReady} />
               <div className="dialog-progress-label"><span>QUESTION {index + 1} OF {studySet.questions.length}</span><span>UNTIMED <i>·</i> {answeredCount} ANSWERED</span></div>
               <div className="dialog-progress"><span style={{ width: `${((index + 1) / studySet.questions.length) * 100}%` }} /></div>
               {question && <article className={`dialog-question enter-${direction}`} key={index}>
-                <div className="dialog-question-meta"><span>{typeNames[question.type]}</span><b>{question.marks} {question.marks === 1 ? "MARK" : "MARKS"}</b></div>
-                <span className="dialog-topic">{question.topic}</span>
+                <div className="dialog-question-meta"><span>Summary</span><b>{question.marks} {question.marks === 1 ? "MARK" : "MARKS"}</b></div>
                 <h3>{question.question}</h3>
-                {question.choices?.length ? <div className="dialog-options" role="group" aria-label="Select your answer">{question.choices.map((choice, choiceIndex) => {
+                {question.choices?.length ? <><div className="study-answer-heading"><b>Action items</b><span>Select one answer</span></div><div className="dialog-options" role="group" aria-label="Select your answer">{question.choices.map((choice, choiceIndex) => {
                   const letter = String.fromCharCode(65 + choiceIndex); const value = `${letter}. ${choice}`; const selected = answers[index] === value;
                   return <AnswerOption key={`${letter}-${choice}`} letter={letter} selected={selected} className={`dialog-option${selected ? " selected" : ""}`} onClick={() => updateAnswer(index, value)}>{choice}</AnswerOption>;
-                })}</div> : <><textarea className="dialog-answer" value={answers[index] ?? ""} onChange={(event) => updateAnswer(index, event.target.value)} rows={4} maxLength={4000} placeholder="Write your answer, or type ‘I don’t know’…" />{isExplicitUncertainty(answers[index] ?? "") && <p className="uncertainty-hint" role="status">No stress. I’ll explain this idea in your review and build the next practice round around it.</p>}</>}
+                })}</div></> : <><div className="study-answer-heading"><b>Your answer</b><span>Write a response below</span></div><textarea className="dialog-answer" value={answers[index] ?? ""} onChange={(event) => updateAnswer(index, event.target.value)} rows={4} maxLength={4000} placeholder="Write your answer, or type ‘I don’t know’…" />{isExplicitUncertainty(answers[index] ?? "") && <p className="uncertainty-hint" role="status">No stress. I’ll explain this idea in your review and build the next practice round around it.</p>}</>}
                 {!question.choices?.length && answers[index]?.trim() && <p className="answer-live-pending" role="status">Answer saved. JAH will mark it when you submit.</p>}
               </article>}
               <ProgressDots total={studySet.questions.length} current={index} answered={studySet.questions.map((_, questionIndex) => questionIndex).filter((questionIndex) => Boolean(answers[questionIndex]?.trim()))} onSelect={(questionIndex) => moveTo(questionIndex)} canVisit={(questionIndex) => Boolean(answers[questionIndex]?.trim()) || questionIndex === index} />
               {buildingRest && <p className="answer-live-pending" role="status"><span className="spinner" /> Building the rest of your questions…</p>}
               {error && <p className="dialog-error" role="alert">{error}</p>}
+              </section>
+              <aside className="dialog-side-panel" aria-label="Study round details">
+                <section className="dialog-side-card dialog-question-map"><div className="dialog-side-heading"><span>✦</span><h3>Question map</h3></div><p>Jump back to an answered question.</p>
+                  <nav className="question-progress-dots" aria-label="Question navigation">{studySet.questions.map((_, questionIndex) => { const isAnswered = Boolean(answers[questionIndex]?.trim()); return <button key={questionIndex} type="button" className={`${questionIndex === index ? "current" : ""}${isAnswered ? " answered" : ""}`} onClick={() => moveTo(questionIndex)} disabled={loading !== "" || (!isAnswered && questionIndex !== index)} aria-current={questionIndex === index ? "step" : undefined} aria-label={`Question ${questionIndex + 1}${isAnswered ? ", answered" : ", not answered"}`}>{questionIndex + 1}</button>; })}</nav>
+                  <div className="dialog-map-legend"><span><i className="is-done"/>Answered</span><span><i className="is-current"/>Current</span></div>
+                </section>
+                <section className="dialog-side-card dialog-round-details"><div className="dialog-side-heading"><span>◷</span><h3>Round details</h3></div><div className="dialog-detail-row"><span>Difficulty</span><b>{levelNames[studySet.difficulty]}</b></div><div className="dialog-detail-row"><span>Questions</span><b>{studySet.questions.length}</b></div><div className="dialog-detail-row"><span>Answered</span><b>{answeredCount} of {studySet.questions.length}</b></div></section>
+                <section className="dialog-side-tip"><span>✧</span><div><b>Keep going</b><p>Your answers are saved as you work. You can revisit completed questions anytime.</p></div></section>
+              </aside>
             </div>
             <footer className="dialog-actions"><button className="dialog-secondary" onClick={() => moveTo(index - 1)} disabled={index === 0 || loading === "submit"}>← Previous</button><button className="dialog-secondary" onClick={() => moveTo(index + 1)} disabled={lastQuestion || loading === "submit"}>Next →</button><button className="dialog-primary" onClick={submitAnswers} disabled={!lastQuestion || !allAnswered || loading !== ""}>{loading === "submit" ? <><span className="spinner" /> Checking</> : <>Submit answers <span>✓</span></>}</button></footer>
             {lastQuestion && !allAnswered && <p className="dialog-submit-hint">Answer every question to submit your set.</p>}
