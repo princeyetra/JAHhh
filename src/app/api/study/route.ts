@@ -90,37 +90,69 @@ function resolveQuestionSourceRefs(
   return ranked.slice(0, 3).map(({ ref }) => ref);
 }
 
-function getApiKey() {
-  const key = process.env.AI_API_KEY;
-  if (!key || key === "your_key_here") throw new Error("Add your AI_API_KEY to .env.local, then restart JAH to enable AI study sessions.");
-  return key;
+type AiProvider = "groq" | "inferway" | "inception";
+
+function getProviderSettings(provider: AiProvider) {
+  if (provider === "groq") {
+    const apiKey = process.env.GROQ_API_KEY;
+    if (!apiKey || apiKey === "your_key_here") throw new Error("Add GROQ_API_KEY to .env.local, then restart JAH to enable Groq.");
+    return { name: "Groq", apiKey, baseUrl: "https://api.groq.com/openai/v1", defaultModel: "openai/gpt-oss-20b" };
+  }
+  if (provider === "inferway") {
+    const apiKey = process.env.INFERWAY_API_KEY;
+    if (!apiKey || apiKey === "your_key_here") throw new Error("Add INFERWAY_API_KEY to .env.local to enable the Inferway fallback.");
+    return { name: "Inferway", apiKey, baseUrl: (process.env.INFERWAY_BASE_URL || process.env.AI_BASE_URL || "https://api.inferway.ai/v1").replace(/\/+$/, ""), defaultModel: "qwen/qwen4-35b-a3b" };
+  }
+  const apiKey = process.env.AI_API_KEY;
+  if (!apiKey || apiKey === "your_key_here") throw new Error("Add AI_API_KEY to .env.local, then restart JAH.");
+  return { name: "Inception", apiKey, baseUrl: (process.env.AI_BASE_URL || "https://api.inceptionlabs.ai/v1").replace(/\/+$/, ""), defaultModel: "mercury-2" };
 }
 
-async function askModel(messages: { role: "system" | "user"; content: string }[], temperature = 0.2, timeoutMs = 50_000) {
-  const apiKey = getApiKey();
-  const baseUrl = (process.env.AI_BASE_URL || "https://api.inceptionlabs.ai/v1").replace(/\/+$/, "");
+async function askSingleModel(messages: { role: "system" | "user"; content: string }[], temperature: number, timeoutMs: number, provider: AiProvider, model: string) {
+  const settings = getProviderSettings(provider);
   let response: Response;
   try {
-    response = await fetch(`${baseUrl}/chat/completions`, {
+    response = await fetch(`${settings.baseUrl}/chat/completions`, {
       method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
-      body: JSON.stringify({ model: process.env.AI_MODEL || "mercury-2", temperature, messages, response_format: { type: "json_object" } }),
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${settings.apiKey}` },
+      body: JSON.stringify({ model, temperature, messages, response_format: { type: "json_object" } }),
       signal: AbortSignal.timeout(timeoutMs),
     });
   } catch (error) {
-    console.error("Could not reach AI provider:", error);
+    console.error(`Could not reach ${settings.name}:`, error instanceof Error ? error.name : "unknown network error");
     throw new Error(error instanceof Error && error.name === "TimeoutError" ? "The AI service took too long to respond. Try again." : "JAH couldn’t connect to the AI service. Check your internet connection and try again.");
   }
   if (!response.ok) {
     const detail = await response.text().catch(() => "");
-    console.error("AI provider returned an error:", response.status, detail.slice(0, 500));
-    if (response.status === 401) throw new Error("The AI API key was rejected. Check AI_API_KEY in .env.local.");
+    console.error(`${settings.name} returned HTTP ${response.status}.`);
+    if (response.status === 401) throw new Error(`The ${settings.name} API key was rejected. Check its key in .env.local.`);
+    if (response.status === 429) throw new Error(`${settings.name} is rate limited.`);
+    if (detail.includes("context") || detail.includes("token")) throw new Error(`${settings.name} rejected the request size or token limit.`);
     throw new Error("The AI service couldn’t complete that request. Try again shortly.");
   }
   const payload: unknown = await response.json();
   const parsed = z.object({ choices: z.array(z.object({ message: z.object({ content: z.string() }) })).min(1) }).safeParse(payload);
   if (!parsed.success) throw new Error("The AI service returned an unexpected response. Try again.");
   return parsed.data.choices[0].message.content;
+}
+
+async function askModel(messages: { role: "system" | "user"; content: string }[], temperature = 0.2, timeoutMs = 50_000) {
+  const configuredProvider = process.env.AI_PROVIDER || "inception";
+  const provider: AiProvider = configuredProvider === "groq" || configuredProvider === "inferway" ? configuredProvider : "inception";
+  const settings = getProviderSettings(provider);
+  const model = process.env.AI_MODEL || settings.defaultModel;
+  try {
+    return await askSingleModel(messages, temperature, timeoutMs, provider, model);
+  } catch (primaryError) {
+    const configuredFallback = process.env.AI_FALLBACK_PROVIDER;
+    if (!configuredFallback || (configuredFallback !== "groq" && configuredFallback !== "inferway" && configuredFallback !== "inception")) throw primaryError;
+    const fallbackProvider = configuredFallback as AiProvider;
+    const fallbackSettings = getProviderSettings(fallbackProvider);
+    const fallbackModel = process.env.AI_FALLBACK_MODEL || fallbackSettings.defaultModel;
+    if (fallbackProvider === provider && fallbackModel === model) throw primaryError;
+    console.warn(`Primary AI provider/model ${provider}/${model} failed; trying configured fallback ${fallbackProvider}/${fallbackModel}.`);
+    return askSingleModel(messages, temperature, timeoutMs, fallbackProvider, fallbackModel);
+  }
 }
 
 function parseJsonContent(content: string): unknown {
