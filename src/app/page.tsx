@@ -527,11 +527,23 @@ export default function Home() {
   const nextDifficulty: Difficulty = difficulty === "foundation" ? "standard" : "challenge";
 
   return (
-    <main className={`jah-shell${studySet ? " study-session-shell" : ""}${studySet && modalOpen ? " is-study-active" : ""}`}>
+    <main className={`jah-shell${studySet ? " study-session-shell" : " create-page-shell"}${studySet && modalOpen ? " is-study-active" : ""}`}>
       <header className="topbar">
-        <a className="brand" href="#top" aria-label="JAH home"><span className="brand-mark">J</span><span>JAH</span></a>
-        <div className="topbar-right"><span className="status-dot" /> <span className="desktop-status">Free for Ghanaian university students · No signup</span><span className="mobile-status">Free · No signup</span><PwaRegister /></div>
+        <strong className="workspace-page-title">{studySet ? "Current study set" : "Create a set"}</strong>
+        <div className="topbar-right"><span className="desktop-status">Your personal study space</span><PwaRegister /></div>
       </header>
+
+      {!studySet && <nav className="create-tabbar" aria-label="Study set options">
+        <div className="create-tab-group" role="group" aria-label="Choose study type">
+          <Chip type="button" selected={practiceMode === "notes"} onClick={() => setPracticeMode("notes")}>Study notes</Chip>
+          <Chip type="button" selected={practiceMode === "past-paper"} onClick={() => setPracticeMode("past-paper")}>Past questions</Chip>
+        </div>
+        <span className="create-tab-divider" aria-hidden="true" />
+        <div className="create-tab-group" role="group" aria-label="Choose material input">
+          <Chip type="button" selected={activeInputMode === "upload"} onClick={() => { setInputMode("upload"); setError(""); }}>Upload a file</Chip>
+          <Chip type="button" selected={activeInputMode === "paste"} onClick={choosePasteMode}>Paste notes</Chip>
+        </div>
+      </nav>}
 
       {studySet ? <section className="session-card redesigned-session" id="top" aria-labelledby="session-title">
         <div className="session-overview-main">
@@ -548,37 +560,34 @@ export default function Home() {
           <div className="session-overview-mascot"><Mascot pose="reading" loading="lazy" alt="JAH is ready to help"/><span>JAH is ready when you are.</span></div>
         </aside>
       </section> : <>
-        <div className="landing-grid">
+        <div className="landing-grid create-workbench-layout">
         <section className="hero" id="top">
           <div className="eyebrow"><span className="sparkle">✳</span> READY TO SPARK?</div>
           <div className="hero-heading-row"><div className="hero-mascot-frame"><Mascot pose="reading" loading="eager" alt="JAH, a cheerful yellow spiral notepad mascot reading a textbook"/><span className="hero-mascot-spark">✦</span></div><h1>Make your notes work harder.</h1></div>
           <p className="intro">Turn your notes into practice. Build on what you miss.</p>
         </section>
         <Card className="workbench studio-card" aria-label="Create a study session">
-          <div className="material-mode" role="group" aria-label="Choose study mode">
-            <Chip type="button" selected={practiceMode === "notes"} onClick={() => setPracticeMode("notes")}>Study notes</Chip>
-            <Chip type="button" selected={practiceMode === "past-paper"} onClick={() => setPracticeMode("past-paper")}>Past questions</Chip>
-          </div>
-          <p className="mode-description">{practiceMode === "past-paper" ? "JAH will provide structured answers for every readable question in the paper." : practiceMode === "notes" ? "JAH will build a fresh exam-style practice set from your notes." : "JAH will detect notes or a past paper and choose the right study format."}</p>
-          <div className="material-mode input-mode" role="group" aria-label="Choose course material input">
-            <Chip type="button" selected={activeInputMode === "upload"} onClick={() => { setInputMode("upload"); setError(""); }}>Upload a file</Chip>
-            <Chip type="button" selected={activeInputMode === "paste"} onClick={choosePasteMode}>Paste notes</Chip>
-          </div>
+          <div className="studio-upload-column">
           <input ref={fileInput} className="visually-hidden" type="file" accept="application/pdf,.pdf,.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document,.pptx,application/vnd.openxmlformats-officedocument.presentationml.presentation,.png,image/png,.jpg,.jpeg,image/jpeg,.webp,image/webp,.txt,text/plain,.md,text/markdown" onChange={(event) => chooseFile(event.target.files?.[0])} />
           {activeInputMode === "upload" ? <Dropzone hasFile={Boolean(file)} onClick={() => fileInput.current?.click()} onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); chooseFile(event.dataTransfer.files[0]); }}>
-            <span className="file-icon"><Icon name={file ? "check" : "upload"} size={24}/></span><span className="drop-copy"><strong>{file ? file.name : "Drop your course material here"}</strong><small>{file ? `${(file.size / 1024 / 1024).toFixed(2)} MB · Ready to study` : "PDF, DOCX, PPTX, JPG, PNG, WebP, TXT or MD · max 20 MB"}</small></span>
+            <Mascot className="studio-upload-mascot" pose={loading === "generate" ? "challenging" : file ? "celebrating" : "encouraging"} alt=""/><span className="drop-copy"><strong>{file ? file.name : "Drop your course material here"}</strong><small>{file ? `${(file.size / 1024 / 1024).toFixed(2)} MB · Ready to study` : "PDF, DOCX, PPTX, JPG, PNG, WebP, TXT or MD · max 20 MB"}</small></span>
             {file && <span className="remove-file" onClick={(event) => { event.stopPropagation(); clearFile(); setError(""); }}>Remove</span>}
           </Dropzone> : <label className="paste-notes"><span>Paste or type your course notes</span><textarea value={sourceText} onChange={(event) => setSourceText(event.target.value)} maxLength={500000} rows={7} placeholder="Copy notes from Word, Google Docs, or your course site and paste them here…" /><small>{sourceText.length.toLocaleString()} characters · Your notes are capped before being sent to AI</small></label>}
           <p className="material-note"><span className="desktop-privacy">JAH reads printed English in images. Page images may be sent temporarily to our AI provider for OCR; images aren’t stored.</span><span className="mobile-privacy">Notes aren’t saved. Images sent for OCR aren’t stored.</span></p>
+          </div>
+          <div className="studio-practice-column">
+          <p className="mode-description">{practiceMode === "past-paper" ? "JAH will provide structured answers for every readable question in the paper." : practiceMode === "notes" ? "JAH will build a fresh exam-style practice set from your notes." : "JAH will detect notes or a past paper and choose the right study format."}</p>
+          <div className="studio-settings-heading"><span>02</span> SET YOUR PRACTICE</div><p className="studio-settings-copy">Choose the length and level that fit your study session.</p>
           <div className="stitch-settings">
             {practiceMode === "past-paper" ? <div className="past-paper-all-count"><span className="stitch-setting-label">ANSWER GUIDE</span><p>All readable questions · Up to 15 per set</p></div> : <>
-              <div className="stitch-setting"><span className="stitch-setting-label">QUESTIONS</span><div className="stitch-choice-row" role="group" aria-label="Question count">{[5, 10, 15].map((value) => <Chip key={value} type="button" selected={count === value} className="stitch-choice" onClick={() => setCount(value)}>{value}</Chip>)}</div></div>
-              <div className="stitch-setting"><span className="stitch-setting-label">DIFFICULTY</span><div className="stitch-choice-row" role="group" aria-label="Difficulty">{levels.map((value) => <Chip key={value} type="button" selected={difficulty === value} className="stitch-choice" onClick={() => setDifficulty(value)}>{value === "challenge" ? "Exam-ready" : levelNames[value]}</Chip>)}</div></div>
+              <label className="stitch-setting"><span className="stitch-setting-label">QUESTION COUNT</span><select value={count} onChange={(event) => setCount(Number(event.target.value))}>{[3, 5, 8, 10, 15].map((value) => <option key={value} value={value}>{value} questions</option>)}</select></label>
+              <label className="stitch-setting"><span className="stitch-setting-label">DIFFICULTY</span><select value={difficulty} onChange={(event) => setDifficulty(event.target.value as Difficulty)}>{levels.map((value) => <option key={value} value={value}>{levelNames[value]}</option>)}</select></label>
             </>}
           </div>
           <div className="form-footer"><span>{practiceMode === "past-paper" ? "Structured answers · Clear working · Source references" : "Mixed exam questions · Notes processed for this set, not saved by JAH"}</span><Button className="submit-button" type="button" onClick={() => generateSet()} disabled={loading !== "" || !fileReady}>{loading === "generate" ? <><span className="spinner" /> {practiceMode === "past-paper" ? "Preparing answers" : "Reading your material"}</> : <>{interruptedBuild ? "Resume" : practiceMode === "past-paper" ? "Build answer guide" : "Build my study set"} <span>↗</span></>}</Button></div>
           {loading === "generate" && <MascotMessage reaction="processing" variantIndex={processingStep} override={buildProgressCopy[practiceMode][processingStep] ?? buildProgressCopy[practiceMode][2]} className="mascot-processing" />}
           {error && <p className="error" role="alert">{error}</p>}
+          </div>
         </Card>
         </div>
         <section className="how-it-works"><div className="how-title">Learn it. Test it. Own it.</div><div className="steps"><div><span>01</span><p><b>Upload</b> lecture notes or past questions.</p></div><div><span>02</span><p><b>Practise</b> one focused question at a time.</p></div><div><span>03</span><p><b>Review</b> clear feedback and strengthen weak topics.</p></div></div></section>

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { StudySessionProvider } from "./study-session";
 import MobilePageToolbar from "./mobile-page-toolbar";
+import ProjectSidebar from "./project-sidebar";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -13,7 +14,7 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="en" data-scroll-behavior="smooth">
-      <body><StudySessionProvider>{children}<MobilePageToolbar /></StudySessionProvider></body>
+      <body><StudySessionProvider><div className="workspace-layout"><ProjectSidebar /><div className="workspace-main">{children}</div></div><MobilePageToolbar /></StudySessionProvider></body>
     </html>
   );
 }
