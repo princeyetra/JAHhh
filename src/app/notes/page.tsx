@@ -16,7 +16,27 @@ export default function NotesPage() {
       const saved = localStorage.getItem(storageKey);
       if (saved) {
         const parsed = JSON.parse(saved) as unknown;
-        if (Array.isArray(parsed)) setNotes(parsed.filter((note): note is Note => note && typeof note.id === "string" && typeof note.title === "string" && typeof note.body === "string").map((note) => ({ id: note.id, title: note.title, text: note.body, updatedAt: note.updatedAt || Date.now() })));
+        if (Array.isArray(parsed)) {
+  const restored = parsed.flatMap((value): Note[] => {
+    if (!value || typeof value !== "object") return [];
+    const note = value as Record<string, unknown>;
+    const text = typeof note.text === "string" ? note.text : note.body;
+
+    if (
+      typeof note.id !== "string" ||
+      typeof note.title !== "string" ||
+      typeof text !== "string"
+    ) return [];
+
+    return [{
+      id: note.id,
+      title: note.title,
+      text,
+      updatedAt: typeof note.updatedAt === "number" ? note.updatedAt : Date.now(),
+    }];
+  });
+  setNotes(restored);
+}
       }
     } catch { /* Keep notes usable when browser storage is unavailable. */ }
     setReady(true);
