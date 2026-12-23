@@ -528,6 +528,11 @@ body{font-family:"Trebuchet MS","Arial Rounded MT Bold",Arial,sans-serif;font-si
 .form-footer{margin-top:23px;color:#647084}
 .form-footer>span{max-width:330px;line-height:1.55}
 .submit-button{min-height:48px;padding:0 21px;border-radius:999px;background:var(--violet);box-shadow:0 4px 0 var(--violet-dark);font-size:13px;font-weight:850;transition:transform .15s,box-shadow .15s,background .15s}
+.workspace-layout .drop-mascot{display:inline-flex;flex:0 0 auto;align-items:center;justify-content:center;line-height:0}
+.workspace-layout .drop-mascot.is-thinking{flex-direction:column;gap:10px}
+.workspace-layout .thinking-indicator{display:flex;align-items:center;gap:7px;color:#7662ad;font-size:11px;font-weight:650;line-height:1.3}
+.workspace-layout .thinking-indicator .spinner{width:12px;height:12px;border-color:#7652d64a;border-top-color:#7652d6}
+@media(prefers-reduced-motion:reduce){.workspace-layout .thinking-indicator .spinner{animation:none}}
 .submit-button:hover:not(:disabled){transform:translateY(-2px);background:#393ac7;box-shadow:0 6px 0 var(--violet-dark)}
 .submit-button:active:not(:disabled){transform:translateY(3px);box-shadow:0 1px 0 var(--violet-dark)}
 .submit-button:disabled{background:#a6a8df;box-shadow:0 4px 0 #7779b5}
@@ -1198,6 +1203,19 @@ html[data-density="compact"] .workspace-page-intro{margin-top:25px;margin-bottom
   .workspace-layout main.jah-shell{padding-inline:14px}
   .workspace-layout main.jah-shell>.keep-topbar{padding-inline:14px}
 }
+
+.workspace-layout .drop-mascot{display:flex;flex:0 0 auto;flex-direction:column;align-items:center;justify-content:center;gap:5px;line-height:normal}
+.workspace-layout .drop-mascot .jah-mascot-large{width:136px;height:136px;animation:jah-think-bob 1.8s ease-in-out infinite}
+.workspace-layout .drop-mascot .jah-mascot-large img{width:136px;height:136px}
+.workspace-layout .thinking-indicator{position:relative;display:flex;align-items:center;gap:5px;padding:7px 11px;border:1px solid #eee8fb;border-radius:999px;background:#f7f3ff;color:#6b4bb7;font-size:11px;font-weight:700;line-height:1}
+.workspace-layout .thinking-indicator::before{position:absolute;top:-4px;left:30px;width:7px;height:7px;border-top:1px solid #eee8fb;border-left:1px solid #eee8fb;background:#f7f3ff;content:"";transform:rotate(45deg)}
+.workspace-layout .thinking-indicator i{display:flex;align-items:center;gap:3px;height:10px}
+.workspace-layout .thinking-indicator b{width:4px;height:4px;border-radius:50%;background:#8b6bd0;animation:jah-think-dot 1s ease-in-out infinite}
+.workspace-layout .thinking-indicator b:nth-child(2){animation-delay:.16s}
+.workspace-layout .thinking-indicator b:nth-child(3){animation-delay:.32s}
+@keyframes jah-think-bob{0%,100%{transform:translateY(0) rotate(-2deg)}50%{transform:translateY(-8px) rotate(2deg)}}
+@keyframes jah-think-dot{0%,60%,100%{transform:translateY(0);opacity:.45}30%{transform:translateY(-4px);opacity:1}}
+@media(prefers-reduced-motion:reduce){.workspace-layout .drop-mascot .jah-mascot-large,.workspace-layout .thinking-indicator b{animation:none}}
 
 @media(max-width:760px){
   /* Mobile workspace dock */
