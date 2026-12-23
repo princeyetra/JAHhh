@@ -4,9 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import type { PublicChallenge } from "@/lib/challenges";
 import type { Grade } from "../study-session";
-import { MascotMessage, type MascotReactionId } from "../mascot";
 import { getClientUsageId } from "../study-session";
-import { readApiJson } from "@/lib/api-response";
 
 type ReviewItem = { question: string; topic: string; answer: string; explanation: string };
 type ChallengeResult = { grades: Grade[]; ownerScore: number; ownerMaxMarks: number; ownerName: string; playerName: string; review: ReviewItem[] };
@@ -38,10 +36,11 @@ export default function ChallengeClient() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ action: "open", token: sharedToken }),
         });
-        const data = await readApiJson<PublicChallenge>(response, "This challenge link is invalid or has expired.");
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || "This challenge link is invalid or has expired.");
         if (active) {
-          setChallenge(data);
-          setAnswers(data.questions.map(() => ""));
+          setChallenge(data as PublicChallenge);
+          setAnswers((data as PublicChallenge).questions.map(() => ""));
         }
       } catch (cause) {
         if (active) setError(cause instanceof Error ? cause.message : "Could not open this challenge link.");
@@ -63,7 +62,9 @@ export default function ChallengeClient() {
         headers: { "Content-Type": "application/json", "x-jah-client-id": getClientUsageId() },
         body: JSON.stringify({ challengeToken: token, answers, playerName }),
       });
-      setResult(await readApiJson<ChallengeResult>(response, "Could not mark this challenge."));
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Could not mark this challenge.");
+      setResult(data as ChallengeResult);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not mark this challenge.");
     } finally {
@@ -83,18 +84,14 @@ export default function ChallengeClient() {
   const lastQuestion = index === challenge.questions.length - 1;
   const totalScore = result?.grades.reduce((total, grade) => total + grade.score, 0) ?? 0;
   const totalMarks = result?.grades.reduce((total, grade) => total + grade.maxMarks, 0) ?? 0;
-  const scoreGap = result ? Math.abs(totalScore - result.ownerScore) : 0;
-  const challengeReaction: MascotReactionId | null = result
-    ? totalScore > result.ownerScore ? "challenge_win" : totalScore === result.ownerScore ? "challenge_tie" : "challenge_close_loss"
-    : null;
-  const challengeReactionVariant = challengeReaction === "challenge_close_loss" && scoreGap > 1 ? 1 : 0;
+
 
   return <main className="challenge-page">
     <header className="challenge-topbar"><Link className="brand" href="/" aria-label="JAH home"><span className="brand-mark">J</span><span>JAH</span></Link><span>YOUR FRIEND SENT YOU A CHALLENGE</span></header>
     <section className="challenge-card" aria-labelledby="challenge-title">
       <header className="challenge-card-top"><span className="brand-mark">J</span><div><b>Study round</b><small>Challenge a friend · no sign-up</small></div></header>
       {result ? <div className="challenge-content">
-        <p className="dialog-kicker">ROUND COMPLETE</p><h1 id="challenge-title">Score comparison</h1>{challengeReaction && <MascotMessage reaction={challengeReaction} variantIndex={challengeReactionVariant} variables={{ n: String(scoreGap), score: `${totalScore}–${result.ownerScore}` }} className="challenge-result-mascot" override={totalScore > result.ownerScore ? { headline: "You beat your friend!", subtext: "Send another challenge and defend your lead." } : totalScore === result.ownerScore ? { headline: "Dead heat.", subtext: "You and your friend are even. Rematch?" } : { headline: scoreGap <= 1 ? "So close." : "Good round.", subtext: `You missed by ${scoreGap} ${scoreGap === 1 ? "mark" : "marks"}. Rematch?` }} />}
+        <p className="dialog-kicker">ROUND COMPLETE</p><h1 id="challenge-title">Score comparison</h1>
         <p className="challenge-score-line">{result.playerName} scored <strong>{totalScore}/{totalMarks}</strong> · {result.ownerName} scored <strong>{result.ownerScore}/{result.ownerMaxMarks}</strong></p>
         <p className="challenge-score-note">{result.playerName} versus {result.ownerName}. Your answers were marked by JAH. Here’s what to take away from the round.</p>
         <div className="challenge-review-list">{result.review.map((item, questionIndex) => <details className="challenge-review" key={questionIndex}>

@@ -14,11 +14,9 @@ export type Question = {
   answer: string;
   explanation: string;
 };
-export type StudySet = { title: string; sourceName: string; sourceType?: "pdf" | "docx" | "pptx" | "txt" | "md" | "image" | "pasted"; sourceNotice?: string; unreadablePages?: number[]; visionAvailable?: boolean; mode?: "notes" | "past-paper"; difficulty: Difficulty; questions: Question[]; expectedQuestionCount?: number; generationComplete?: boolean };
+export type StudySet = { title: string; sourceName: string; sourceType?: "pdf" | "docx" | "pptx" | "txt" | "md" | "pasted"; sourceNotice?: string; mode?: "notes" | "past-paper"; difficulty: Difficulty; questions: Question[] };
 export type Grade = { score: number; maxMarks: number; feedback: string; strength: string; improve: string; modelAnswer: string };
-export type StudyStats = { streak: number; lastPracticeDay: string; bestPercent: number; completedRounds: number };
-const emptyStudyStats: StudyStats = { streak: 0, lastPracticeDay: "", bestPercent: 0, completedRounds: 0 };
-
+export type StudyStats = { completedRounds: number; streak: number; lastPracticeDay: string; bestPercent: number };
 type SavedStudyState = {
   studySet: StudySet | null;
   answers: Record<number, string>;
@@ -40,9 +38,7 @@ type StudyContextValue = SavedStudyState & {
   setFile: (file: File | null) => void;
   sourceText: string;
   setSourceText: (text: string) => void;
-  restoreNotice: string;
-  setRestoreNotice: (notice: string) => void;
-  setStudySet: React.Dispatch<React.SetStateAction<StudySet | null>>;
+  setStudySet: (studySet: StudySet | null) => void;
   setAnswers: React.Dispatch<React.SetStateAction<Record<number, string>>>;
   setIndex: React.Dispatch<React.SetStateAction<number>>;
   setGrades: React.Dispatch<React.SetStateAction<Grade[] | null>>;
@@ -126,10 +122,9 @@ export function StudySessionProvider({ children }: { children: React.ReactNode }
   const [count, setCount] = useState(5);
   const [modalOpen, setModalOpen] = useState(false);
   const [resultVariant, setResultVariant] = useState(0);
-  const [studyStats, setStudyStats] = useState<StudyStats>(emptyStudyStats);
+  const [studyStats, setStudyStats] = useState<StudyStats>({ completedRounds: 0, streak: 0, lastPracticeDay: "", bestPercent: 0 });
   const [ready, setReady] = useState(false);
   const [fileReady, setFileReady] = useState(false);
-  const [restoreNotice, setRestoreNotice] = useState("");
   const currentObjectUrl = useRef("");
   const userFileChanged = useRef(false);
 
@@ -148,26 +143,15 @@ export function StudySessionProvider({ children }: { children: React.ReactNode }
         const raw = window.localStorage.getItem(LOCAL_SESSION_KEY);
         if (raw) {
           const saved = JSON.parse(raw) as SavedStudyState;
-          const restoredCount = saved.count ?? 5;
-          const restoredSet = saved.studySet ?? null;
-          const incomplete = Boolean(restoredSet && (
-            restoredSet.generationComplete === false ||
-            (restoredSet.expectedQuestionCount !== undefined && restoredSet.questions.length !== restoredSet.expectedQuestionCount) ||
-            (restoredSet.generationComplete === undefined && restoredSet.expectedQuestionCount === undefined && restoredSet.mode !== "past-paper" && restoredSet.questions.length < restoredCount)
-          ));
-          if (incomplete && restoredSet) {
-            const expected = restoredSet.expectedQuestionCount ?? restoredCount;
-            setRestoreNotice(`A saved quiz was incomplete (${restoredSet.questions.length} of ${expected} questions). Your file is still here; build a fresh set before exporting.`);
-          }
-          setStudySet(incomplete ? null : restoredSet);
-          setAnswers(incomplete ? {} : saved.answers ?? {});
-          setIndex(incomplete ? 0 : saved.index ?? 0);
-          setGrades(incomplete ? null : saved.grades ?? null);
+          setStudySet(saved.studySet ?? null);
+          setAnswers(saved.answers ?? {});
+          setIndex(saved.index ?? 0);
+          setGrades(saved.grades ?? null);
           setDifficulty(saved.difficulty ?? "standard");
-          setCount([5, 10, 15].includes(restoredCount) ? restoredCount : restoredCount <= 5 ? 5 : restoredCount <= 10 ? 10 : 15);
+          setCount(saved.count ?? 5);
           setResultVariant(saved.resultVariant ?? 0);
-          setStudyStats(saved.studyStats ?? emptyStudyStats);
-          setModalOpen(Boolean(!incomplete && saved.modalOpen && saved.studySet));
+          setStudyStats(saved.studyStats ?? { completedRounds: 0, streak: 0, lastPracticeDay: "", bestPercent: 0 });
+          setModalOpen(Boolean(saved.modalOpen && saved.studySet));
         }
       } catch (error) {
         console.warn("JAH could not restore the saved study state:", error);
@@ -200,7 +184,7 @@ export function StudySessionProvider({ children }: { children: React.ReactNode }
     const saved: SavedStudyState = { studySet, answers, index, grades, difficulty, count, modalOpen, resultVariant, studyStats };
     const saveNow = () => {
       try { window.localStorage.setItem(LOCAL_SESSION_KEY, JSON.stringify(saved)); }
-      catch (error) { console.warn("JAH could not save your study progress:", error); }
+      catch (error) { console.warn("JAH could not save your study session:", error); }
     };
     const timer = window.setTimeout(saveNow, 100);
     window.addEventListener("pagehide", saveNow);
@@ -224,10 +208,10 @@ export function StudySessionProvider({ children }: { children: React.ReactNode }
   }, [fileReady, sourceText]);
 
   const value = useMemo(() => ({
-    file, pdfUrl, studySet, answers, index, grades, difficulty, count, modalOpen, resultVariant, studyStats, ready, fileReady, sourceText, restoreNotice, setRestoreNotice,
+    file, pdfUrl, studySet, answers, index, grades, difficulty, count, modalOpen, resultVariant, studyStats, ready, fileReady, sourceText,
     setFile, setStudySet, setAnswers, setIndex, setGrades, setDifficulty, setCount, setModalOpen,
     setResultVariant, setStudyStats, setSourceText: setSourceTextState,
-  }), [file, pdfUrl, studySet, answers, index, grades, difficulty, count, modalOpen, resultVariant, studyStats, ready, fileReady, sourceText, restoreNotice, setFile, setSourceTextState]);
+  }), [file, pdfUrl, studySet, answers, index, grades, difficulty, count, modalOpen, resultVariant, studyStats, ready, fileReady, sourceText, setFile, setSourceTextState]);
 
   return <StudyContext.Provider value={value}>{children}</StudyContext.Provider>;
 }

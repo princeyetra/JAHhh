@@ -9,8 +9,9 @@ const lanDevOrigins = Object.values(networkInterfaces()).flatMap((interfaces) =>
 const nextConfig: NextConfig = {
   devIndicators: false,
   allowedDevOrigins: lanDevOrigins,
-  serverExternalPackages: ["pdf-parse", "officeparser", "tesseract.js", "sharp"],
+  serverExternalPackages: ["pdf-parse", "officeparser"],
   turbopack: {
+    root: process.cwd(),
     rules: {
       "*.css": {
         loaders: ["@tailwindcss/turbopack"],

@@ -9,8 +9,7 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint",
-    "test:pdf-ocr": "tsx --test tests/pdf-image-ocr.test.ts"
+    "lint": "eslint"
   },
   "dependencies": {
     "@tesseract.js-data/eng": "^1.0.0",
@@ -19,8 +18,6 @@
     "pdf-parse": "^2.4.5",
     "react": "19.3.0",
     "react-dom": "19.3.0",
-    "sharp": "^0.35.6",
-    "tesseract.js": "^7.0.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
@@ -32,7 +29,6 @@
     "eslint": "^9",
     "eslint-config-next": "16.4.6",
     "tailwindcss": "4.3.3",
-    "tsx": "^4.23.15",
     "typescript": "^5"
   }
 }
